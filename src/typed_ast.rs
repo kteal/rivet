@@ -121,7 +121,8 @@ impl TypedExpr {
             | TypedExprKind::FunctionToPointer { span, .. }
             | TypedExprKind::ArrayToPointer { span, .. }
             | TypedExprKind::LvalueToRvalue { span, .. }
-            | TypedExprKind::StringLiteral { span, .. } => *span,
+            | TypedExprKind::StringLiteral { span, .. }
+            | TypedExprKind::Conditional { span, .. } => *span,
             TypedExprKind::Unary { op_span, .. }
             | TypedExprKind::Binary { op_span, .. }
             | TypedExprKind::Assign { op_span, .. }
@@ -137,45 +138,129 @@ impl TypedExpr {
 
     #[must_use]
     pub fn is_null_pointer_constant(&self) -> bool {
-        self.ty.is_integer() && self.eval_int_constant_expr() == Some(0)
+        self.ty.is_integer() && self.eval_int_constant_expr() == Ok(0)
     }
 
-    #[must_use]
-    pub fn eval_int_constant_expr(&self) -> Option<u64> {
+    pub fn eval_int_constant_expr(&self) -> Result<i64, ConstEvalError> {
         match &self.kind {
-            TypedExprKind::IntLiteral { value, .. } => Some(*value),
+            TypedExprKind::IntLiteral { value, .. } => Ok((*value).cast_signed()),
             TypedExprKind::Binary {
-                op, left, right, ..
+                op,
+                left,
+                right,
+                operand_ty,
+                ..
             } => {
-                if let Some(l) = left.eval_int_constant_expr()
-                    && let Some(r) = right.eval_int_constant_expr()
-                {
-                    match op {
-                        BinaryOp::Add => Some(l + r),
-                        BinaryOp::Subtract => Some(l - r),
-                        BinaryOp::Multiply => Some(l * r),
-                        BinaryOp::Divide if r != 0 => Some(l / r),
-                        BinaryOp::Remainder if r != 0 => Some(l % r),
-                        BinaryOp::BitAnd => Some(l & r),
-                        BinaryOp::BitOr => Some(l | r),
-                        BinaryOp::BitXor => Some(l ^ r),
-                        BinaryOp::Equal => Some(u64::from(l == r)),
-                        BinaryOp::NotEqual => Some(u64::from(l != r)),
-                        BinaryOp::Greater => Some(u64::from(l > r)),
-                        BinaryOp::GreaterEqual => Some(u64::from(l >= r)),
-                        BinaryOp::Less => Some(u64::from(l < r)),
-                        BinaryOp::LessEqual => Some(u64::from(l <= r)),
-                        BinaryOp::LogicalAnd => Some(u64::from(l != 0 && r != 0)),
-                        BinaryOp::LogicalOr => Some(u64::from(l != 0 || r != 0)),
-                        BinaryOp::ShiftLeft if (0..32).contains(&r) => Some(l << r),
-                        BinaryOp::ShiftRight if (0..32).contains(&r) => Some(l >> r),
-                        _ => None,
+                let l = left.eval_int_constant_expr()?;
+                if matches!(op, BinaryOp::LogicalAnd) && l == 0 {
+                    return Ok(0);
+                }
+                if matches!(op, BinaryOp::LogicalOr) && l != 0 {
+                    return Ok(1);
+                }
+                let r = right.eval_int_constant_expr()?;
+                macro_rules! binop {
+                            ($ty:ty, $op:ident) => {
+                                Ok(i64::from((l as $ty).$op(r as $ty)))
+                            };
+                            ($ty:ty, $op:ident ?) => {
+                                Ok(i64::from((l as $ty).$op(r as $ty).ok_or(ConstEvalError { kind: ConstEvalErrorKind::Overflow, span: self.diagnostic_span()})?))
+                            };
+                            ($ty:ty, $op:tt) => {
+                                Ok(i64::from((l as $ty) $op (r as $ty)))
+                            }
+                        }
+                match (op, operand_ty.is_unsigned_integer()) {
+                    (BinaryOp::Add, true) => binop!(u32, wrapping_add),
+                    (BinaryOp::Add, false) => binop!(i32, checked_add?),
+                    (BinaryOp::Subtract, true) => binop!(u32, wrapping_sub),
+                    (BinaryOp::Subtract, false) => binop!(i32, checked_sub?),
+                    (BinaryOp::Multiply, true) => binop!(u32, wrapping_mul),
+                    (BinaryOp::Multiply, false) => binop!(i32, checked_mul?),
+                    (BinaryOp::Divide, _) if r == 0 => Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::DivisionByZero,
+                        span: self.diagnostic_span(),
+                    }),
+                    (BinaryOp::Divide, true) => binop!(u32, checked_div?),
+                    (BinaryOp::Divide, false) => binop!(i32, checked_div?),
+                    (BinaryOp::Remainder, _) if r == 0 => Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::RemainderByZero,
+                        span: self.diagnostic_span(),
+                    }),
+                    (BinaryOp::Remainder, true) => binop!(u32, checked_rem?),
+                    (BinaryOp::Remainder, false) => binop!(i32, checked_rem?),
+                    (BinaryOp::BitAnd, true) => binop!(u32, &),
+                    (BinaryOp::BitAnd, false) => binop!(i32, &),
+                    (BinaryOp::BitOr, true) => binop!(u32, |),
+                    (BinaryOp::BitOr, false) => binop!(i32, |),
+                    (BinaryOp::BitXor, true) => binop!(u32, ^),
+                    (BinaryOp::BitXor, false) => binop!(i32, ^),
+                    (BinaryOp::Equal, _) => Ok(i64::from(l as u32 == r as u32)),
+                    (BinaryOp::NotEqual, _) => Ok(i64::from(l as u32 != r as u32)),
+                    (BinaryOp::Greater, true) => Ok(i64::from(l as u32 > r as u32)),
+                    (BinaryOp::Greater, false) => Ok(i64::from(l as i32 > r as i32)),
+                    (BinaryOp::GreaterEqual, true) => Ok(i64::from(l as u32 >= r as u32)),
+                    (BinaryOp::GreaterEqual, false) => Ok(i64::from(l as i32 >= r as i32)),
+                    (BinaryOp::Less, true) => Ok(i64::from((l as u32) < r as u32)),
+                    (BinaryOp::Less, false) => Ok(i64::from((l as i32) < r as i32)),
+                    (BinaryOp::LessEqual, true) => Ok(i64::from(l as u32 <= r as u32)),
+                    (BinaryOp::LessEqual, false) => Ok(i64::from(l as i32 <= r as i32)),
+                    (BinaryOp::LogicalAnd, _) => Ok(i64::from(l != 0 && r != 0)),
+                    (BinaryOp::LogicalOr, _) => Ok(i64::from(l != 0 || r != 0)),
+                    (BinaryOp::ShiftLeft, true) if (0..32).contains(&r) => binop!(u32, <<),
+                    (BinaryOp::ShiftLeft, false) if (0..32).contains(&r) && (l >= 0) => {
+                        Ok(i64::from(i32::try_from(l << r).map_err(|_| {
+                            ConstEvalError {
+                                kind: ConstEvalErrorKind::Overflow,
+                                span: self.diagnostic_span(),
+                            }
+                        })?))
                     }
-                } else {
-                    None
+                    (BinaryOp::ShiftRight, true) if (0..32).contains(&r) => binop!(u32, >>),
+                    (BinaryOp::ShiftRight, false) if (0..32).contains(&r) => binop!(i32, >>),
+                    (BinaryOp::ShiftLeft | BinaryOp::ShiftRight, _) => Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::InvalidShift,
+                        span: self.diagnostic_span(),
+                    }),
                 }
             }
-            _ => None,
+            TypedExprKind::Conditional {
+                condition,
+                true_expr,
+                false_expr,
+                ..
+            } => {
+                if condition.eval_int_constant_expr()? != 0 {
+                    true_expr.eval_int_constant_expr()
+                } else {
+                    false_expr.eval_int_constant_expr()
+                }
+            }
+            TypedExprKind::Unary { op, expr, .. } => {
+                let v = expr.eval_int_constant_expr()?;
+                match op {
+                    UnaryOp::Negate => {
+                        if self.ty.is_unsigned_integer() {
+                            Ok(i64::from((v as u32).wrapping_neg()))
+                        } else {
+                            Ok(i64::from((v as i32).checked_neg().ok_or(
+                                ConstEvalError {
+                                    kind: ConstEvalErrorKind::Overflow,
+                                    span: self.diagnostic_span(),
+                                },
+                            )?))
+                        }
+                    }
+                    _ => Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::NotConstant,
+                        span: self.diagnostic_span(),
+                    }),
+                }
+            }
+            _ => Err(ConstEvalError {
+                kind: ConstEvalErrorKind::NotConstant,
+                span: self.diagnostic_span(),
+            }),
         }
     }
 }
@@ -274,6 +359,12 @@ pub enum TypedExprKind {
         op_span: Span,
         offset: usize,
     },
+    Conditional {
+        condition: Box<TypedExpr>,
+        true_expr: Box<TypedExpr>,
+        false_expr: Box<TypedExpr>,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -286,4 +377,19 @@ pub struct GlobalId(pub usize);
 pub enum ObjectId {
     Local(LocalId),
     Global(GlobalId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstEvalErrorKind {
+    NotConstant,
+    DivisionByZero,
+    RemainderByZero,
+    Overflow,
+    InvalidShift,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConstEvalError {
+    pub kind: ConstEvalErrorKind,
+    pub span: Span,
 }

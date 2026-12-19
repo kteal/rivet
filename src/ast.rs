@@ -238,6 +238,12 @@ pub enum Expr {
         field_span: Span,
         op_span: Span,
     },
+    Conditional {
+        condition: Box<Self>,
+        true_expr: Box<Self>,
+        false_expr: Box<Self>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -251,7 +257,8 @@ impl Expr {
             | Self::Call { span, .. }
             | Self::SizeOfType { span, .. }
             | Self::SizeOfExpr { span, .. }
-            | Self::StringLiteral { span, .. } => *span,
+            | Self::StringLiteral { span, .. }
+            | Self::Conditional { span, .. } => *span,
             Self::Unary { op_span, .. }
             | Self::Binary { op_span, .. }
             | Self::Assign { op_span, .. }
@@ -424,6 +431,14 @@ impl Type {
     #[must_use]
     pub const fn is_scalar(&self) -> bool {
         self.is_integer() || self.is_pointer()
+    }
+
+    #[must_use]
+    pub const fn is_unsigned_integer(&self) -> bool {
+        matches!(
+            self,
+            Self::UnsignedChar | Self::UnsignedInt | Self::UnsignedLong
+        )
     }
 
     fn struct_size(fields: &[StructField]) -> usize {

@@ -675,6 +675,72 @@ fn parses_expression_precedence() {
 }
 
 #[test]
+fn parses_conditional_expression_and_preserves_question_span() {
+    let source = "int main() { return flag ? 1 : 2; }";
+    let expr = only_return_expr(source);
+    let question = source
+        .find('?')
+        .expect("source should contain question mark");
+
+    let Expr::Conditional {
+        condition,
+        true_expr,
+        false_expr,
+        span,
+    } = expr
+    else {
+        panic!("expected conditional expression");
+    };
+
+    assert!(matches!(
+        condition.as_ref(),
+        Expr::Variable { name, .. } if name == "flag"
+    ));
+    assert!(matches!(
+        true_expr.as_ref(),
+        Expr::IntLiteral { value: 1, .. }
+    ));
+    assert!(matches!(
+        false_expr.as_ref(),
+        Expr::IntLiteral { value: 2, .. }
+    ));
+    assert_eq!(span.start, question);
+    assert_eq!(span.end, question + 1);
+}
+
+#[test]
+fn conditional_is_right_associative_and_binds_tighter_than_assignment() {
+    let expr = only_return_expr("int main() { return result = a ? 1 : b ? 2 : 3; }");
+    let Expr::Assign { value, .. } = expr else {
+        panic!("expected assignment at expression root");
+    };
+    let Expr::Conditional { false_expr, .. } = value.as_ref() else {
+        panic!("expected conditional as assignment value");
+    };
+    assert!(matches!(false_expr.as_ref(), Expr::Conditional { .. }));
+}
+
+#[test]
+fn assignment_after_false_operand_is_outside_conditional() {
+    let expr = only_return_expr("int main() { return a ? b : c = d; }");
+    let Expr::Assign { target, .. } = expr else {
+        panic!("expected assignment at expression root");
+    };
+    assert!(matches!(target.as_ref(), Expr::Conditional { .. }));
+}
+
+#[test]
+fn conditional_requires_colon() {
+    let source = "int main() { return flag ? 1; }";
+    let err = parse_source_err(source);
+    let semicolon = source.find(';').expect("source should contain semicolon");
+
+    assert!(err.message.contains("expected Colon"));
+    assert_eq!(err.span.start, semicolon);
+    assert_eq!(err.span.end, semicolon + 1);
+}
+
+#[test]
 fn parses_left_associative_arithmetic() {
     let expr = only_return_expr("int main() { return 5 - 2 - 1; }");
     let Expr::Binary {

@@ -8,8 +8,9 @@ use crate::ast::{
 use crate::source::Span;
 
 use crate::typed_ast::{
-    GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl, TypedFunction,
-    TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram, TypedStatement,
+    ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
+    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram,
+    TypedStatement,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,78 +314,39 @@ impl Checker {
     }
 
     fn eval_integer_constant_expr(&self, expr: &Expr) -> Result<i64, SemanticError> {
-        match expr {
-            Expr::IntLiteral { value, span, .. } => {
-                i64::try_from(*value).map_err(|_| SemanticError {
-                    message: "integer constant is too large".to_string(),
-                    span: *span,
-                })
-            }
-            Expr::Variable { name, span } => {
-                self.resolve_enum_constant(name)
-                    .ok_or_else(|| SemanticError {
-                        message: format!("'{name}' is not an integer constant expression"),
-                        span: *span,
-                    })
-            }
-            Expr::Unary {
-                op: UnaryOp::Negate,
-                expr,
-                ..
-            } => Ok(-self.eval_integer_constant_expr(expr)?),
-            Expr::Binary {
-                op,
-                left,
-                right,
-                op_span,
-            } => {
-                let left = self.eval_integer_constant_expr(left)?;
-                let right = self.eval_integer_constant_expr(right)?;
-
-                match op {
-                    BinaryOp::Add => Ok(left + right),
-                    BinaryOp::Subtract => Ok(left - right),
-                    BinaryOp::Multiply => Ok(left * right),
-                    BinaryOp::Divide => {
-                        if right == 0 {
-                            Err(SemanticError {
-                                message: "division by zero in integer constant
-                              expression"
-                                    .to_string(),
-                                span: *op_span,
-                            })
-                        } else {
-                            Ok(left / right)
-                        }
-                    }
-                    BinaryOp::Remainder => {
-                        if right == 0 {
-                            Err(SemanticError {
-                                message: "remainder by zero in integer constant
-                              expression"
-                                    .to_string(),
-                                span: *op_span,
-                            })
-                        } else {
-                            Ok(left % right)
-                        }
-                    }
-                    BinaryOp::BitAnd => Ok(left & right),
-                    BinaryOp::BitOr => Ok(left | right),
-                    BinaryOp::BitXor => Ok(left ^ right),
-                    BinaryOp::ShiftLeft if (0..32).contains(&right) => Ok(left << right),
-                    BinaryOp::ShiftRight if (0..32).contains(&right) => Ok(left >> right),
-                    _ => Err(SemanticError {
-                        message: "unsupported integer constant expression".to_string(),
-                        span: *op_span,
-                    }),
-                }
-            }
-            _ => Err(SemanticError {
-                message: "expected integer constant expression".to_string(),
-                span: expr.diagnostic_span(),
-            }),
+        let typed_expr = self.check_expr(expr)?;
+        if !typed_expr.ty.is_integer() {
+            return Err(SemanticError {
+                message: format!(
+                    "expected integer constant expression, found type '{}'",
+                    typed_expr.ty
+                ),
+                span: typed_expr.diagnostic_span(),
+            });
         }
+        typed_expr.eval_int_constant_expr().map_err(|e| {
+            let message = match e.kind {
+                ConstEvalErrorKind::DivisionByZero => {
+                    "division by zero in integer constant expression".to_string()
+                }
+                ConstEvalErrorKind::RemainderByZero => {
+                    "remainder by zero in integer constant expression".to_string()
+                }
+                ConstEvalErrorKind::InvalidShift => {
+                    "invalid shift in integer constant expression".to_string()
+                }
+                ConstEvalErrorKind::Overflow => {
+                    "integer overflow in constant expression".to_string()
+                }
+                ConstEvalErrorKind::NotConstant => {
+                    "expression is not an integer constant expression".to_string()
+                }
+            };
+            SemanticError {
+                message,
+                span: e.span,
+            }
+        })
     }
 
     fn resolve_enumerators(
@@ -1425,6 +1387,61 @@ impl Checker {
         }
     }
 
+    fn check_conditional_expr(
+        &self,
+        condition: &Expr,
+        true_expr: &Expr,
+        false_expr: &Expr,
+        span: Span,
+    ) -> Result<TypedExpr, SemanticError> {
+        let typed_cond = self.check_expr(condition)?;
+        let typed_true_expr = self.check_expr(true_expr)?;
+        let typed_false_expr = self.check_expr(false_expr)?;
+
+        if !typed_cond.ty.is_scalar() {
+            return Err(SemanticError {
+                message: format!(
+                    "conditional operator must have scalar type, found '{}'",
+                    typed_cond.ty
+                ),
+                span: typed_cond.diagnostic_span(),
+            });
+        }
+
+        let result_type = if typed_true_expr.ty.is_integer() && typed_false_expr.ty.is_integer() {
+            Type::usual_arithmetic_type(&typed_true_expr.ty, &typed_false_expr.ty)
+        } else if typed_true_expr.ty == typed_false_expr.ty
+            || (typed_true_expr.ty.is_pointer() && typed_false_expr.is_null_pointer_constant())
+        {
+            typed_true_expr.ty.clone()
+        } else if typed_false_expr.ty.is_pointer() && typed_true_expr.is_null_pointer_constant() {
+            typed_false_expr.ty.clone()
+        } else if typed_true_expr
+            .ty
+            .is_void_pointer_compatible_with(&typed_false_expr.ty)
+        {
+            Type::Pointer(Box::new(Type::Void))
+        } else {
+            return Err(SemanticError {
+                message: format!(
+                    "incompatible operand types in conditional expression ('{}' and '{}')",
+                    typed_true_expr.ty, typed_false_expr.ty
+                ),
+                span,
+            });
+        };
+
+        Ok(TypedExpr {
+            kind: TypedExprKind::Conditional {
+                condition: Box::new(typed_cond),
+                true_expr: Box::new(typed_true_expr),
+                false_expr: Box::new(typed_false_expr),
+                span,
+            },
+            ty: result_type,
+        })
+    }
+
     #[allow(clippy::too_many_lines)]
     fn check_expr_raw(&self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
         match expr {
@@ -1593,6 +1610,12 @@ impl Checker {
                 field_span,
                 op_span,
             } => self.check_member_expr(base, *access, field, *field_span, *op_span),
+            Expr::Conditional {
+                condition,
+                true_expr,
+                false_expr,
+                span,
+            } => self.check_conditional_expr(condition, true_expr, false_expr, *span),
         }
     }
 

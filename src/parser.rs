@@ -1676,6 +1676,26 @@ impl Parser {
         self.parse_left_assoc(Self::parse_logical_and, LOGICAL_OR_OPS)
     }
 
+    fn parse_conditional(&mut self) -> Result<Expr, ParseError> {
+        let condition = self.parse_logical_or()?;
+
+        if self.peek_kind() != &TokenKind::Question {
+            return Ok(condition);
+        }
+        let operator_token = self.expect(&TokenKind::Question)?;
+
+        let true_expr = self.parse_expr()?;
+        self.expect(&TokenKind::Colon)?;
+        let false_expr = self.parse_conditional()?;
+
+        Ok(Expr::Conditional {
+            condition: Box::new(condition),
+            true_expr: Box::new(true_expr),
+            false_expr: Box::new(false_expr),
+            span: operator_token.span,
+        })
+    }
+
     fn parse_assignment_op(&mut self) -> Option<(Option<BinaryOp>, Span)> {
         let op = match self.peek_kind() {
             TokenKind::Equal => None,
@@ -1697,7 +1717,7 @@ impl Parser {
     }
 
     fn parse_assignment(&mut self) -> Result<Expr, ParseError> {
-        let left = self.parse_logical_or()?;
+        let left = self.parse_conditional()?;
 
         if let Some((compound_op, op_span)) = self.parse_assignment_op() {
             let value = self.parse_assignment()?;

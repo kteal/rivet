@@ -805,6 +805,24 @@ fn lexes_switch_case_and_default_keywords() {
 }
 
 #[test]
+fn lexes_conditional_operator_punctuation() {
+    let tokens = lex_with_struct("condition ? yes : no")
+        .expect("lexing conditional operator punctuation should succeed");
+
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::Ident("condition".to_string()),
+            TokenKind::Question,
+            TokenKind::Ident("yes".to_string()),
+            TokenKind::Colon,
+            TokenKind::Ident("no".to_string()),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
 fn lexes_division_after_comment_handling() {
     let tokens = lex_with_struct("return 6 / 2;").expect("lexing should succeed");
 

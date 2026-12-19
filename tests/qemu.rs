@@ -1955,3 +1955,44 @@ fn qemu_switch_interacts_with_enclosing_control_flow() {
         33,
     );
 }
+
+#[test]
+fn qemu_conditional_evaluates_condition_once_and_only_selected_branch() {
+    run_qemu_case(
+        "conditional-side-effects",
+        "int main() {
+            int n = 0;
+            int skipped = 0;
+            int a = n++ ? ++skipped : 12;
+            int b = n++ ? 30 : ++skipped;
+            if (n != 2 || skipped != 0) return 99;
+            return a + b;
+        }",
+        42,
+    );
+}
+
+#[test]
+fn qemu_conditional_nested_results_feed_arithmetic() {
+    run_qemu_case(
+        "conditional-nested",
+        "int main() {
+            int x = -1;
+            return 2 * (x ? (x > 0 ? 1 : 20) : 3) + (0 ? 4 : x ? 2 : 5);
+        }",
+        42,
+    );
+}
+
+#[test]
+fn qemu_conditional_selects_pointer_before_dereference() {
+    run_qemu_case(
+        "conditional-pointer",
+        "int main() {
+            int x = 42;
+            int *p = &x;
+            return *(p ? p : 0);
+        }",
+        42,
+    );
+}

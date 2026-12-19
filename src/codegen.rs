@@ -274,7 +274,7 @@ impl Codegen {
             let value = expr
                 .eval_int_constant_expr()
                 .expect("global array initializer should be integer constant");
-            self.emit_global_scalar_value(element, value);
+            self.emit_global_scalar_value(element, value.try_into().unwrap());
         }
 
         for _ in values.len()..len {
@@ -863,6 +863,7 @@ impl Codegen {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn emit_expr(&mut self, expr: &TypedExpr) {
         match &expr.kind {
             TypedExprKind::IntLiteral { value, .. } => {
@@ -964,6 +965,25 @@ impl Codegen {
                     "lvalue {:?} should be converted before value codegen",
                     expr.kind
                 )
+            }
+            TypedExprKind::Conditional {
+                condition,
+                true_expr,
+                false_expr,
+                ..
+            } => {
+                self.emit_expr(condition);
+                let end_label = self.new_label("condition_end");
+
+                let false_label = self.new_label("condition_false");
+                self.emit_line(format_args!("beqz a0, {false_label}"));
+
+                self.emit_expr(true_expr);
+                self.emit_line(format_args!("j {end_label}"));
+
+                self.emit_label(&false_label);
+                self.emit_expr(false_expr);
+                self.emit_label(&end_label);
             }
         }
     }
@@ -1362,7 +1382,9 @@ fn global_init_int_value(init: Option<&TypedInitializer>) -> u64 {
         None => 0,
         Some(TypedInitializer::Expr(expr)) => expr
             .eval_int_constant_expr()
-            .expect("global initializer should be integer constant"),
+            .expect("global initializer should be integer constant")
+            .try_into()
+            .unwrap(),
         Some(TypedInitializer::List(_)) => {
             unreachable!("scalar global initializer cannot be list after sema")
         }

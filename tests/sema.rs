@@ -14,7 +14,8 @@ use rivet::preprocess::preprocess;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
 use rivet::typed_ast::{
-    GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl, TypedInitializer, TypedStatement,
+    ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl,
+    TypedInitializer, TypedStatement,
 };
 
 use crate::common::param_decl;
@@ -4545,10 +4546,15 @@ fn rejects_default_label_outside_switch() {
 
 #[test]
 fn rejects_non_constant_case_value() {
-    let err =
-        check_source_err("int main() { int value = 1; switch (value) { case value: return 0; } }");
+    let source = "int main() { int value = 1; switch (value) { case value: return 0; } }";
+    let err = check_source_err(source);
+    let start = source.find("value:").unwrap();
 
-    assert_eq!(err.message, "'value' is not an integer constant expression");
+    assert_eq!(
+        err.message,
+        "expression is not an integer constant expression"
+    );
+    assert_eq!(err.span, span_from(start, start + "value".len()));
 }
 
 #[test]
@@ -5406,7 +5412,7 @@ fn enum_constant_can_be_negative() {
 
 #[test]
 fn rejects_enum_constant_outside_int_range() {
-    let err = check_source_err("enum { Big = 2147483648 } value; int main() { return 0; }");
+    let err = check_source_err("enum { Big = 2147483648U } value; int main() { return 0; }");
 
     assert_eq!(err.message, "enum constant 'Big' is outside range of int");
 }
@@ -5475,4 +5481,358 @@ fn rejects_duplicate_enum_constant_in_same_scope() {
     let err = check_source_err("enum { A, A } value; int main() { return 0; }");
 
     assert_eq!(err.message, "duplicate ordinary identifier 'A'");
+}
+
+#[test]
+fn conditional_applies_integer_promotions_and_usual_conversions() {
+    for (operands, expected) in [
+        ("a : b", Type::Int),
+        ("a : 1L", Type::Long),
+        ("1U : b", Type::UnsignedInt),
+    ] {
+        let source = format!(
+            "int f(char a, char b) {{ return a ? {operands}; }} int main() {{ return 0; }}"
+        );
+        let program = check_source(&source);
+        let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+        assert_eq!(expr.ty, expected, "{source}");
+    }
+}
+
+#[test]
+fn conditional_resolves_pointer_types_in_either_order() {
+    for (operands, pointee) in [
+        ("p : 0", Type::Int),
+        ("0 : p", Type::Int),
+        ("p : p", Type::Int),
+        ("p : v", Type::Void),
+        ("v : p", Type::Void),
+    ] {
+        let source = format!(
+            "void *f(int *p, void *v) {{ return p ? {operands}; }} int main() {{ return 0; }}"
+        );
+        let program = check_source(&source);
+        let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+        assert_eq!(expr.ty, Type::Pointer(Box::new(pointee)), "{source}");
+    }
+}
+
+#[test]
+fn conditional_rejects_non_scalar_condition_at_its_span() {
+    let source = "int main() { struct S { int x; } s; return s ? 1 : 2; }";
+    let err = check_source_err(source);
+    let start = source.find("s ?").unwrap();
+    assert_eq!(err.span, span_from(start, start + 1));
+    assert!(err.message.contains("scalar"), "{}", err.message);
+}
+
+#[test]
+fn conditional_rejects_incompatible_operands_at_question_mark() {
+    for operands in ["p : 42", "42 : p", "p : c"] {
+        let source = format!(
+            "int *f(int *p, char *c) {{ return 1 ? {operands}; }} int main() {{ return 0; }}"
+        );
+        let err = check_source_err(&source);
+        let start = source.find('?').unwrap();
+        assert_eq!(err.span, span_from(start, start + 1));
+        assert!(
+            err.message.contains("incompatible operand types"),
+            "{}",
+            err.message
+        );
+    }
+}
+
+#[test]
+fn conditional_constant_in_enum_evaluates_only_selected_branches() {
+    let program = check_source(
+        "enum E { A = 2 ? 40 : 1 / 0, B = 0 ? 1 / 0 : A + 2 };
+         int main() { return B; }",
+    );
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert!(matches!(
+        expr.kind,
+        TypedExprKind::IntLiteral { value: 42, .. }
+    ));
+}
+
+#[test]
+fn conditional_constant_in_case_label_is_folded_before_duplicate_check() {
+    let err = check_source_err(
+        "int main() {
+            switch (0) {
+                case 0 ? 1 : 2 ? 3 : 4: return 1;
+                case 3: return 2;
+            }
+            return 0;
+        }",
+    );
+    assert_eq!(err.message, "duplicate case value '3'");
+}
+
+#[test]
+fn conditional_constant_reports_division_by_zero_in_selected_branch() {
+    let source = "enum E { A = 1 ? 1 / 0 : 42 }; int main() { return A; }";
+    let err = check_source_err(source);
+    let slash = source.find('/').unwrap();
+    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.span, span_from(slash, slash + 1));
+}
+
+#[test]
+fn conditional_constant_zero_is_a_null_pointer_constant() {
+    for value in ["1 ? 0 : 1", "0 ? 1 : 0", "2 ? 0 : 1 / 0", "0 ? 1 / 0 : 0"] {
+        check_source(&format!("int main() {{ int *p = {value}; return 0; }}"));
+    }
+}
+
+#[test]
+fn conditional_constant_nonzero_is_not_a_null_pointer_constant() {
+    for value in ["1 ? 1 : 0", "0 ? 0 : 1"] {
+        let err = check_source_err(&format!("int main() {{ int *p = {value}; return 0; }}"));
+        assert!(err.message.contains("cannot assign"), "{}", err.message);
+    }
+}
+
+#[test]
+fn conditional_constant_requires_a_constant_condition_for_null_pointer() {
+    let err = check_source_err("int main() { int flag = 1; int *p = flag ? 1 : 0; return 0; }");
+    assert!(err.message.contains("cannot assign"), "{}", err.message);
+}
+
+#[test]
+fn conditional_constant_preserves_zero_after_negative_intermediate() {
+    check_source("int main() { int *p = 1 ? (0 - 1) + 1 : 1; return 0; }");
+}
+
+#[test]
+fn conditional_constant_compares_negative_intermediate_as_signed() {
+    check_source("int main() { int *p = (0 - 1) < 0 ? 0 : 1; return 0; }");
+}
+
+#[test]
+fn conditional_constant_rejects_negative_nonzero_pointer_initializer() {
+    let err = check_source_err("int main() { int *p = 0 ? 0 : (0 - 1); return 0; }");
+    assert!(err.message.contains("cannot assign"), "{}", err.message);
+}
+
+#[test]
+fn conditional_constant_checks_unselected_false_branch_in_enum() {
+    let source = "enum E { A = 1 ? 2 : missing }; int main() { return A; }";
+    let err = check_source_err(source);
+    let start = source.find("missing").unwrap();
+    assert!(err.message.contains("missing"), "{}", err.message);
+    assert_eq!(err.span, span_from(start, start + "missing".len()));
+}
+
+#[test]
+fn conditional_constant_checks_unselected_true_branch_in_case_label() {
+    let source = "int main() {
+        switch (2) {
+            case 0 ? missing : 2: return 42;
+        }
+        return 0;
+    }";
+    let err = check_source_err(source);
+    let start = source.find("missing").unwrap();
+    assert!(err.message.contains("missing"), "{}", err.message);
+    assert_eq!(err.span, span_from(start, start + "missing".len()));
+}
+
+#[test]
+fn conditional_constant_rejects_incompatible_enum_branches_in_either_order() {
+    for value in [r#"1 ? 42 : "abc""#, r#"0 ? "abc" : 42"#] {
+        let source = format!("enum E {{ A = {value} }}; int main() {{ return A; }}");
+        let err = check_source_err(&source);
+        let question = source.find('?').unwrap();
+        assert!(
+            err.message.contains("incompatible operand types"),
+            "{}",
+            err.message
+        );
+        assert_eq!(err.span, span_from(question, question + 1));
+    }
+}
+
+#[test]
+fn negative_enumerator_plus_one_is_a_null_pointer_constant() {
+    check_source("enum E { A = -1 }; int main() { int *p = A + 1; return 0; }");
+}
+
+#[test]
+fn conditional_constant_wraps_unsigned_product_before_null_pointer_check() {
+    check_source("int main() { int *p = 1 ? (4294967295U * 4294967295U - 1U) : 1; return 0; }");
+}
+
+#[test]
+fn conditional_constant_wraps_unsigned_product_in_enum() {
+    let program =
+        check_source("enum E { A = 1 ? 4294967295U * 4294967295U : 0 }; int main() { return A; }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert!(matches!(
+        expr.kind,
+        TypedExprKind::IntLiteral { value: 1, .. }
+    ));
+}
+
+#[test]
+fn signed_product_overflow_does_not_fold_to_zero() {
+    let program = check_source("int main() { return 65536 * 65536; }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(
+        expr.eval_int_constant_expr().unwrap_err().kind,
+        ConstEvalErrorKind::Overflow
+    );
+}
+
+#[test]
+fn unsigned_product_converts_negative_intermediate_before_multiplication() {
+    check_source("int main() { int *p = (0 - 1) * 2U - 4294967294U; return 0; }");
+}
+
+#[test]
+fn unsigned_product_converts_unary_negative_operand_before_multiplication() {
+    check_source("int main() { int *p = (-1) * 2U - 4294967294U; return 0; }");
+}
+
+#[test]
+fn unary_negation_folds_in_null_pointer_constant() {
+    check_source("int main() { int *p = -1 + 1; return 0; }");
+}
+
+#[test]
+fn unsigned_constant_addition_wraps_at_32_bits() {
+    check_source("int main() { int *p = 4294967295U + 1U; return 0; }");
+}
+
+#[test]
+fn unsigned_constant_subtraction_wraps_at_32_bits() {
+    check_source("int main() { int *p = (0U - 1U) - 4294967295U; return 0; }");
+}
+
+#[test]
+fn unsigned_negation_wraps_at_32_bits() {
+    let program = check_source("int main() { return -1U; }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(expr.eval_int_constant_expr(), Ok(i64::from(u32::MAX)));
+}
+
+#[test]
+fn signed_negation_rejects_minimum_int_overflow() {
+    let program = check_source("int main() { return -(0 - 2147483647 - 1); }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(
+        expr.eval_int_constant_expr().unwrap_err().kind,
+        ConstEvalErrorKind::Overflow
+    );
+}
+
+fn assert_folded_integer(source: &str, expected: Result<i64, ConstEvalErrorKind>) {
+    let program = check_source(&format!("int main() {{ return {source}; }}"));
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(
+        expr.eval_int_constant_expr().map_err(|err| err.kind),
+        expected,
+        "{source}"
+    );
+}
+
+#[test]
+fn folds_signed_division_toward_zero() {
+    assert_folded_integer("-7 / 2", Ok(-3));
+}
+
+#[test]
+fn folds_signed_remainder_with_dividend_sign() {
+    assert_folded_integer("-7 % 2", Ok(-1));
+}
+
+#[test]
+fn folds_unsigned_division_after_converting_negative_operand() {
+    assert_folded_integer("-1 / 2U", Ok(2147483647));
+}
+
+#[test]
+fn folds_unsigned_remainder_after_converting_negative_operand() {
+    assert_folded_integer("-1 % 2U", Ok(1));
+}
+
+#[test]
+fn rejects_invalid_constant_division_and_remainder() {
+    for op in ["/", "%"] {
+        for (left, right) in [("1", "0"), ("1U", "0U"), ("(0 - 2147483647 - 1)", "-1")] {
+            let kind = match (op, right) {
+                (_, "-1") => ConstEvalErrorKind::Overflow,
+                ("/", _) => ConstEvalErrorKind::DivisionByZero,
+                _ => ConstEvalErrorKind::RemainderByZero,
+            };
+            assert_folded_integer(&format!("{left} {op} {right}"), Err(kind));
+        }
+    }
+}
+
+#[test]
+fn folds_equality_after_unsigned_conversion() {
+    assert_folded_integer("-1 == 4294967295U", Ok(1));
+}
+
+#[test]
+fn folds_ordering_after_unsigned_conversion() {
+    assert_folded_integer("-1 > 0U", Ok(1));
+}
+
+#[test]
+fn folds_bitwise_result_at_unsigned_width() {
+    assert_folded_integer("-1 | 0U", Ok(i64::from(u32::MAX)));
+}
+
+#[test]
+fn folds_unsigned_left_shift_at_32_bits() {
+    assert_folded_integer("2147483648U << 1", Ok(0));
+}
+
+#[test]
+fn logical_constants_skip_unselected_division_by_zero() {
+    assert_folded_integer("0 && (1 / 0)", Ok(0));
+    assert_folded_integer("1 || (1 / 0)", Ok(1));
+    assert_folded_integer("2 || (1 / 0)", Ok(1));
+}
+
+#[test]
+fn folds_signed_bitwise_results_with_sign_extension() {
+    assert_folded_integer("-1 | 0", Ok(-1));
+    assert_folded_integer("-1 & -2", Ok(-2));
+    assert_folded_integer("-1 ^ 1", Ok(-2));
+}
+
+#[test]
+fn right_shift_uses_promoted_left_operand_signedness() {
+    assert_folded_integer("-4 >> 1U", Ok(-2));
+    assert_folded_integer("4294967292U >> 1", Ok(2147483646));
+    assert_folded_integer("2147483648U >> 31", Ok(1));
+}
+
+#[test]
+fn shifts_reject_counts_outside_32_bit_width() {
+    for op in ["<<", ">>"] {
+        for value in ["1", "1U"] {
+            for count in ["-1", "32"] {
+                assert_folded_integer(
+                    &format!("{value} {op} {count}"),
+                    Err(ConstEvalErrorKind::InvalidShift),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_left_shift_rejects_unrepresentable_results() {
+    assert_folded_integer("1 << 30", Ok(1073741824));
+    assert_folded_integer("1 << 31", Err(ConstEvalErrorKind::Overflow));
+}
+
+#[test]
+fn signed_left_shift_rejects_negative_left_operand() {
+    assert_folded_integer("-1 << 1", Err(ConstEvalErrorKind::InvalidShift));
 }

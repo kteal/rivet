@@ -84,6 +84,7 @@ pub enum TokenKind {
     Dot,
     Arrow,
     Colon,
+    Question,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +220,7 @@ impl<'a> Lexer<'a> {
                 }
                 '.' => self.advance_and_push(TokenKind::Dot),
                 ':' => self.advance_and_push(TokenKind::Colon),
+                '?' => self.advance_and_push(TokenKind::Question),
                 _ => {
                     let start = self.offset;
                     let ch = self.advance().unwrap();

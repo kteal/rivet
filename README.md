@@ -84,9 +84,27 @@ Use `cargo fmt` to format Rust files or `nix fmt` to format the repository.
 ## Status
 
 rivet supports integer and character types, pointers, fixed-size arrays,
-structs, enums, typedefs, function pointers, and common control flow.
+structs, enums, typedefs, function pointers, conditional expressions (`?:`),
+and common control flow.
 Current limits include reduced headers, up to eight register arguments
 per call, and no struct passing by value.
+
+The conditional operator evaluates its condition once and only evaluates the
+selected branch. Both branches must type-check. This also applies to integer
+constant expressions in enums and `case` labels.
+
+```c
+enum { Limit = 1 ? 42 : 1 / 0 };
+
+int main(void) {
+    int count = 0;
+    int result = count++ ? 0 : Limit;
+    return count == 1 && result == 42 ? 0 : 1;
+}
+```
+
+This program exits with status 0. The enum initializer skips the division,
+and the runtime condition increments `count` exactly once.
 
 <details>
 <summary>C language support and remaining work</summary>
@@ -159,7 +177,7 @@ Expressions and operators:
 - [x] compatible pointer equality and inequality
 - [x] compatible pointer relational comparisons: `< <= > >=`
 - [x] string literal expressions with array-to-pointer decay
-- [ ] conditional operator `?:`
+- [x] right-associative conditional operator `?:` with integer and pointer conditions
 - [ ] comma operator
 - [x] scalar casts
 - [x] explicit pointer/integer and pointer/pointer casts
@@ -195,6 +213,9 @@ Types and semantic analysis:
 - [ ] standard-library and fixed-width typedef compatibility
 - [ ] `bool`, `true`, `false`
 - [x] enum types and enumerators
+- [x] shared integer constant evaluation for enumerators, `case` labels, and null pointer constants
+- [x] short-circuit evaluation of `?:`, `&&`, and `||` in constant expressions
+- [x] 32-bit unsigned wrapping and diagnostics for signed overflow, invalid shifts, and division or remainder by zero in required integer constant expressions
 
 Control flow:
 
