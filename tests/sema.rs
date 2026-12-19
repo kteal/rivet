@@ -5749,7 +5749,7 @@ fn folds_signed_remainder_with_dividend_sign() {
 
 #[test]
 fn folds_unsigned_division_after_converting_negative_operand() {
-    assert_folded_integer("-1 / 2U", Ok(2147483647));
+    assert_folded_integer("-1 / 2U", Ok(2_147_483_647));
 }
 
 #[test]
@@ -5808,7 +5808,7 @@ fn folds_signed_bitwise_results_with_sign_extension() {
 #[test]
 fn right_shift_uses_promoted_left_operand_signedness() {
     assert_folded_integer("-4 >> 1U", Ok(-2));
-    assert_folded_integer("4294967292U >> 1", Ok(2147483646));
+    assert_folded_integer("4294967292U >> 1", Ok(2_147_483_646));
     assert_folded_integer("2147483648U >> 31", Ok(1));
 }
 
@@ -5828,7 +5828,7 @@ fn shifts_reject_counts_outside_32_bit_width() {
 
 #[test]
 fn signed_left_shift_rejects_unrepresentable_results() {
-    assert_folded_integer("1 << 30", Ok(1073741824));
+    assert_folded_integer("1 << 30", Ok(1_073_741_824));
     assert_folded_integer("1 << 31", Err(ConstEvalErrorKind::Overflow));
 }
 
