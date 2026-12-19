@@ -9,10 +9,10 @@ RV32IM assembly, with C23 as the long-term target.
 
 ## Motivation
 
-I started rivet to learn how compilers work and to deepen my understanding
-of C, Rust, and RISC-V. I write the compiler code by hand and use AI as a
-tutor to explore compiler theory, discuss design tradeoffs, and work through
-the C standard.
+I started rivet to learn compiler construction and deepen my understanding
+of C, Rust, and RISC-V. I write the compiler itself entirely by hand and
+use AI as a tutor to explore compiler theory and design tradeoffs. I also
+use AI to generate tests and help write documentation and development tools.
 
 ## Quick start
 
