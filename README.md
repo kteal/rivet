@@ -16,14 +16,23 @@ use AI to generate tests and help write documentation and development tools.
 
 ## Quick start
 
-With Rust and Cargo installed, run this from the repository root to compile
-the Adler-32 example and save the assembly to `adler.s`:
+I recommend using the Nix development shell. It includes the Rust tools,
+RV32 cross compiler, glibc, and QEMU. From the repository root, run
+
+```bash
+nix develop
+```
+
+Compile the Adler-32 example and save the generated assembly to `adler.s`.
 
 ```bash
 cargo run --quiet -- tests/programs/adler/full_harness.c > adler.s
 ```
 
-To compile your own program, replace the path with any supported C source
+If you only want to generate assembly, you can skip the Nix shell and run
+the Cargo command with a local Rust toolchain.
+
+To compile your own program, replace the example path with your C source
 file. rivet writes assembly to stdout and diagnostics to stderr.
 
 ```text
@@ -31,13 +40,6 @@ example.c:2:12: error: undeclared variable 'x'
 ```
 
 ## Run programs under QEMU
-
-The recommended way to get the RV32 cross compiler, glibc, QEMU, and Rust
-development tools is to enter the Nix shell:
-
-```bash
-nix develop
-```
 
 Both runners compile the source with rivet, assemble and link the result
 with the GNU cross toolchain, and run it under `qemu-riscv32`. The optional
