@@ -4,158 +4,90 @@
 ![Nix Flake](https://img.shields.io/badge/Nix-Flake-5277C3?logo=nixos)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)
 
-`rivet` is a C compiler written in Rust that targets RV32IM assembly. It is working toward C23 by growing a small, tested C subset.
+rivet is a C compiler written in Rust. It compiles a subset of C to
+RV32IM assembly, with C23 as the long-term target.
 
-The current subset covers integer and character types, `void`, pointers, arrays, anonymous structs, enum types, globals, functions, typedefs, string literals, `sizeof`, common control flow, and C-like expression precedence. It emits RV32IM assembly and reports lexer, parser, and semantic errors with source-map-backed file, line, and column locations.
+## Motivation
 
-The compiler can run the Adler-32 compatibility fixture and hosted `inih`
-string-backed and file-backed harnesses under RV32 QEMU.
+I started rivet to learn how compilers work and to deepen my understanding
+of C, Rust, and RISC-V. I write the compiler code by hand and use AI as a
+tutor to explore compiler theory, discuss design tradeoffs, and work through
+the C standard.
 
-## Development Environment
+## Quick start
 
-### Nix (recommended)
+With Rust and Cargo installed, run this from the repository root to compile
+the Adler-32 example and save the assembly to `adler.s`:
 
-The provided Nix development shell includes:
+```bash
+cargo run --quiet -- tests/programs/adler/full_harness.c > adler.s
+```
 
-- Rust toolchain (`cargo`, `rustc`, `clippy`, `rustfmt`, `rust-analyzer`, `cargo-nextest`)
-- RV32 Linux GNU cross toolchain (`riscv32-unknown-linux-gnu-gcc`)
-- RV32 glibc sysroot for hosted/dynamic-libc execution
-- QEMU user emulation
+To compile your own program, replace the path with any supported C source
+file. rivet writes assembly to stdout and diagnostics to stderr.
 
-Enter the shell with:
+```text
+example.c:2:12: error: undeclared variable 'x'
+```
+
+## Run programs under QEMU
+
+The recommended way to get the RV32 cross compiler, glibc, QEMU, and Rust
+development tools is to enter the Nix shell:
 
 ```bash
 nix develop
 ```
 
-### Without Nix
+Both runners compile the source with rivet, assemble and link the result
+with the GNU cross toolchain, and run it under `qemu-riscv32`. The optional
+`--expect` flag checks the program's exit code.
 
-Install:
-
-- Rust and Cargo
-- an RV32 Linux GNU cross GCC named `riscv32-unknown-linux-gnu-gcc`
-- an RV32 glibc sysroot compatible with that compiler
-- `qemu-riscv32`
-
-All commands below assume either:
-
-- you are inside the Nix development shell, or
-- the required tools are installed manually.
-
-## Build
+**Freestanding.** The Adler-32 example uses a minimal `_start` entry point
+and runs without libc.
 
 ```bash
-cargo build
+scripts/run-rv32.sh --expect 0 tests/programs/adler/full_harness.c
 ```
 
-or build the Nix package, which also runs the package check phase:
+**Hosted.** The `inih` examples link against RV32 glibc. The first parses
+a string, and the second reads a file.
 
 ```bash
-nix build
+scripts/run-rv32-libc.sh --expect 0 tests/programs/inih/harness.c
+scripts/run-rv32-libc.sh --expect 0 tests/programs/inih/file_harness.c
 ```
 
-## Formatting
+Without Nix, install `riscv32-unknown-linux-gnu-gcc` and `qemu-riscv32`
+alongside Rust and Cargo. The hosted runner also needs a matching RV32
+glibc sysroot.
+
+## Development
+
+Run these checks inside the Nix shell or install `rustfmt`, Clippy, and
+`cargo-nextest` alongside the tools above. The test suite includes Rust
+unit tests and [end-to-end tests](tests/qemu.rs) for both QEMU runners.
 
 ```bash
-cargo fmt
-```
-
-or with Nix
-
-```bash
-nix fmt
-```
-
-## Linting
-
-```bash
-cargo clippy --lib -p rivet --tests -- -W clippy::all -W clippy::pedantic -W clippy::nursery
-```
-
-## Generate Assembly
-
-`rivet` reads a `.c` file and prints RV32IM assembly to stdout.
-
-```bash
-cargo run -- path/to/program.c
-```
-
-Example:
-
-```bash
-cargo run -- tests/programs/adler/full_harness.c
-```
-
-Lex, parse, and semantic errors are reported with file, line, and column information:
-
-```text
-path/to/program.c:2:12: error: undeclared variable 'x'
-```
-
-## Run Tests
-
-The repository includes Rust unit tests as well as end-to-end QEMU tests. These compile source programs, assemble and link the generated RV32 output, then run the result under `qemu-riscv32`.
-
-```bash
+cargo build --locked
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- \
+  -D warnings -D clippy::all -D clippy::pedantic -D clippy::nursery
 cargo nextest run --locked --all-targets --all-features
 ```
 
-CI runs tests inside the Nix development shell so the RV32 cross toolchain and QEMU tools are available:
-
-```bash
-nix develop --command cargo nextest run --locked --all-targets --all-features
-```
-
-To run the same Nix checks used by CI:
-
-```bash
-nix build
-nix flake check
-```
-
-## Run Generated Programs Under QEMU
-
-Use the freestanding helper script:
-
-```bash
-scripts/run-rv32.sh path/to/program.c
-```
-
-Or assert an expected exit code:
-
-```bash
-scripts/run-rv32.sh --expect 7 path/to/program.c
-```
-
-The script:
-
-1. runs `rivet` to produce assembly
-2. links a freestanding RV32 executable with a tiny `_start`
-3. runs it with `qemu-riscv32`
-4. prints the program exit code
-
-For hosted/dynamic-libc execution, use:
-
-```bash
-scripts/run-rv32-libc.sh path/to/program.c
-```
-
-Or assert an expected exit code:
-
-```bash
-scripts/run-rv32-libc.sh --expect 0 path/to/program.c
-```
-
-The libc runner links with `riscv32-unknown-linux-gnu-gcc`, uses the matching
-RV32 glibc sysroot, and runs the result with `qemu-riscv32 -L`. This is the
-path for future tests that call external C library functions. The normal QEMU
-test suite still uses the freestanding runner so backend regressions stay
-separate from hosted runtime integration.
+Use `cargo fmt` to format Rust files or `nix fmt` to format the repository.
+[CI](.github/workflows/ci.yml) also runs `nix build` and `nix flake check`.
 
 ## Status
 
+rivet supports integer and character types, pointers, fixed-size arrays,
+structs, enums, typedefs, function pointers, and common control flow.
+Current limits include reduced headers, up to eight register arguments
+per call, and no struct passing by value.
+
 <details>
-<summary>Supported feature checklist</summary>
+<summary>C language support and remaining work</summary>
 
 Lexing and preprocessing:
 
@@ -325,7 +257,7 @@ Toolchain and library compatibility:
 - [ ] macro expansion provenance in diagnostics
 - [ ] standard header strategy
 - [ ] broader hosted C runtime integration
-- [ ] standard library calls through external symbols
+- [ ] broader support for standard library calls through external symbols
 - [ ] warnings vs errors
 - [ ] separate compilation and object files
 - [ ] linker/assembler integration beyond the current assembly output
