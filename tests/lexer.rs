@@ -1098,3 +1098,18 @@ fn lexes_enum_keyword() {
         ]
     );
 }
+
+#[test]
+fn lexes_short_only_as_a_complete_keyword() {
+    let tokens = lex_with_struct("unsigned short shorter;").expect("lexing should succeed");
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::KwUnsigned,
+            TokenKind::KwShort,
+            TokenKind::Ident("shorter".to_string()),
+            TokenKind::Semicolon,
+            TokenKind::Eof,
+        ]
+    );
+}

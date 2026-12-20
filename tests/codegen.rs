@@ -1446,7 +1446,7 @@ fn narrows_char_parameter_on_function_entry() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains("id:\n"));
-    assert!(asm.contains("    andi a0, a0, 255\n    sb a0, -9(s0)\n"));
+    assert!(asm.contains("    sb a0, -9(s0)\n    addi a0, s0, -9\n    lbu a0, 0(a0)\n"));
 }
 
 #[test]
@@ -2806,4 +2806,59 @@ fn global_byte_initializers_are_converted_before_emission() {
         .filter_map(|line| line.trim().strip_prefix(".byte "))
         .collect();
     assert_eq!(bytes, ["1", "-1", "-128"]);
+}
+
+#[test]
+fn narrow_parameter_stores_use_width_and_loads_use_signedness() {
+    for (ty, store, load) in [
+        (Type::Char, "sb", "lbu"),
+        (Type::SignedChar, "sb", "lb"),
+        (Type::UnsignedChar, "sb", "lbu"),
+        (Type::Short, "sh", "lh"),
+        (Type::UnsignedShort, "sh", "lhu"),
+    ] {
+        let reader = FunctionDef {
+            name: "read_param".into(),
+            params: vec![param_with_span(ty, "x", span())],
+            body: vec![return_stmt(common::variable_expr("x"))],
+            ..empty_main_function()
+        };
+        let asm = generate_checked(&program_with_functions(vec![reader, empty_main_function()]));
+        assert!(asm.contains(&format!("    {store} a0, ")), "{asm}");
+        assert!(asm.contains(&format!("    {load} a0, 0(a0)")), "{asm}");
+    }
+}
+
+#[test]
+fn pointer_relational_operators_use_unsigned_comparisons() {
+    for op in ["<", "<=", ">", ">="] {
+        let asm = generate_source(&format!(
+            "int compare(int *a, int *b) {{ return a {op} b; }}
+             int main(void) {{ return 0; }}"
+        ));
+        assert!(asm.contains("sltu "), "pointer {op} comparison:\n{asm}");
+    }
+}
+
+#[test]
+fn short_globals_emit_converted_halfwords() {
+    let program = Program {
+        declarations: vec![
+            ExternalDecl::Global(global_decl(
+                "x",
+                Type::Short,
+                Some(Initializer::Expr(int_literal(65535))),
+            )),
+            ExternalDecl::Global(global_decl(
+                "y",
+                Type::UnsignedShort,
+                Some(Initializer::Expr(int_literal(65537))),
+            )),
+            ExternalDecl::FunctionDef(empty_main_function()),
+        ],
+        eof_span: span(),
+    };
+    let asm = generate_checked(&program);
+    assert!(asm.contains("x:\n      .half -1\n"), "{asm}");
+    assert!(asm.contains("y:\n      .half 1\n"), "{asm}");
 }

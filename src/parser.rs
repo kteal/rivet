@@ -82,6 +82,7 @@ enum TypeSpecifier {
     Signed,
     Unsigned,
     Long,
+    Short,
     TypedefName { name: String, span: Span },
     Void,
     Struct(Type),
@@ -101,6 +102,7 @@ struct TypeSpec {
     int_count: usize,
     char_count: usize,
     long_count: usize,
+    short_count: usize,
 }
 
 // One declarator inside a declaration, plus its optional initializer.
@@ -562,6 +564,7 @@ impl Parser {
             | TokenKind::KwChar
             | TokenKind::KwUnsigned
             | TokenKind::KwLong
+            | TokenKind::KwShort
             | TokenKind::KwSigned
             | TokenKind::KwConst
             | TokenKind::KwTypedef
@@ -852,6 +855,12 @@ impl Parser {
                     saw_any = true;
                     saw_type = true;
                 }
+                TokenKind::KwShort => {
+                    self.advance();
+                    spec.type_specifiers.push(TypeSpecifier::Short);
+                    saw_any = true;
+                    saw_type = true;
+                }
                 TokenKind::KwVoid => {
                     self.advance();
                     spec.type_specifiers.push(TypeSpecifier::Void);
@@ -933,6 +942,7 @@ impl Parser {
                 TypeSpecifier::Int => type_spec.int_count += 1,
                 TypeSpecifier::Char => type_spec.char_count += 1,
                 TypeSpecifier::Long => type_spec.long_count += 1,
+                TypeSpecifier::Short => type_spec.short_count += 1,
                 TypeSpecifier::Struct(ty) => {
                     if struct_ty.is_some() {
                         return Err(ParseError {
@@ -959,7 +969,8 @@ impl Parser {
             || type_spec.void
             || type_spec.int_count > 0
             || type_spec.char_count > 0
-            || type_spec.long_count > 0;
+            || type_spec.long_count > 0
+            || type_spec.short_count > 0;
         if let Some(ty) = struct_ty {
             if saw_builtin || typedef_name.is_some() {
                 return Err(ParseError {
@@ -1006,30 +1017,39 @@ impl Parser {
             spec.int_count,
             spec.char_count,
             spec.long_count,
+            spec.short_count,
         ) {
             // int, signed, signed int
-            (false, false, false, 1, 0, 0) | (false, true, false, 0 | 1, 0, 0) => Ok(Type::Int),
+            (false, false, false, 1, 0, 0, 0) | (false, true, false, 0 | 1, 0, 0, 0) => {
+                Ok(Type::Int)
+            }
 
             // unsigned, unsigned int
-            (true, false, false, 0 | 1, 0, 0) => Ok(Type::UnsignedInt),
+            (true, false, false, 0 | 1, 0, 0, 0) => Ok(Type::UnsignedInt),
 
             // char
-            (false, false, false, 0, 1, 0) => Ok(Type::Char),
+            (false, false, false, 0, 1, 0, 0) => Ok(Type::Char),
 
             // unsigned char
-            (true, false, false, 0, 1, 0) => Ok(Type::UnsignedChar),
+            (true, false, false, 0, 1, 0, 0) => Ok(Type::UnsignedChar),
 
             // signed char
-            (false, true, false, 0, 1, 0) => Ok(Type::SignedChar),
+            (false, true, false, 0, 1, 0, 0) => Ok(Type::SignedChar),
 
             // long, long int, signed long, signed long int
-            (false, _, false, 0 | 1, 0, 1) => Ok(Type::Long),
+            (false, _, false, 0 | 1, 0, 1, 0) => Ok(Type::Long),
 
             // unsigned long, unsigned long int
-            (true, false, false, 0 | 1, 0, 1) => Ok(Type::UnsignedLong),
+            (true, false, false, 0 | 1, 0, 1, 0) => Ok(Type::UnsignedLong),
+
+            // short, short int, signed short, signed short int
+            (false, _, false, 0 | 1, 0, 0, 1) => Ok(Type::Short),
+
+            // unsigned short, unsigned short int
+            (true, false, false, 0 | 1, 0, 0, 1) => Ok(Type::UnsignedShort),
 
             // void
-            (false, false, true, 0, 0, 0) => Ok(Type::Void),
+            (false, false, true, 0, 0, 0, 0) => Ok(Type::Void),
 
             _ => Err(ParseError {
                 message: "unsupported or invalid type specifier combination".to_string(),

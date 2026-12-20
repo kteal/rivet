@@ -1725,18 +1725,7 @@ impl Checker {
 
                 Ok(TypedInitializer::List(typed_values))
             }
-            (
-                Type::Char
-                | Type::UnsignedChar
-                | Type::SignedChar
-                | Type::Int
-                | Type::UnsignedInt
-                | Type::Pointer(_)
-                | Type::Long
-                | Type::UnsignedLong
-                | Type::Enum { .. },
-                Initializer::Expr(init_expr),
-            ) => {
+            (ty, Initializer::Expr(init_expr)) if ty.is_scalar() => {
                 // Scalars must be initialized with an Expr
                 let typed_init = self.check_expr(init_expr)?;
                 if !Self::is_assignable_expr(target_ty, &typed_init) {
@@ -1755,18 +1744,7 @@ impl Checker {
                 message: "array must be initialized with list".to_string(),
                 span: name_span,
             }),
-            (
-                Type::Char
-                | Type::UnsignedChar
-                | Type::SignedChar
-                | Type::Int
-                | Type::UnsignedInt
-                | Type::Pointer(_)
-                | Type::Long
-                | Type::UnsignedLong
-                | Type::Enum { .. },
-                Initializer::List(_),
-            ) => Err(SemanticError {
+            (ty, Initializer::List(_)) if ty.is_scalar() => Err(SemanticError {
                 message: format!("cannot initialize scalar type '{target_ty}' with list"),
                 span: name_span,
             }),
@@ -1783,6 +1761,7 @@ impl Checker {
                 message: "struct initializers are not supported".to_string(),
                 span: name_span,
             }),
+            _ => unreachable!("all cases caught above"),
         }
     }
 

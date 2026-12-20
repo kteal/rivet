@@ -257,6 +257,7 @@ impl Codegen {
 
         match ty.size() {
             1 => self.emit_line(format_args!("  .byte {value}")),
+            2 => self.emit_line(format_args!("  .half {value}")),
             4 => self.emit_line(format_args!("  .word {value}")),
             _ => unreachable!("unsupported scalar size"),
         }
@@ -284,6 +285,7 @@ impl Codegen {
         if global.linkage == Linkage::External {
             self.emit_line(format_args!(".globl {}", global.name));
         }
+        self.emit_line(format_args!(".balign {}", global.ty.align()));
         self.emit_line(format_args!("{}:", global.name));
 
         match &global.ty {
@@ -337,6 +339,14 @@ impl Codegen {
                 self.emit_line(format_args!("slli a0, a0, 24"));
                 self.emit_line(format_args!("srai a0, a0, 24"));
             }
+            (16, false) => {
+                self.emit_line(format_args!("slli a0, a0, 16"));
+                self.emit_line(format_args!("srli a0, a0, 16"));
+            }
+            (16, true) => {
+                self.emit_line(format_args!("slli a0, a0, 16"));
+                self.emit_line(format_args!("srai a0, a0, 16"));
+            }
             (32, _) => (),
             _ => unreachable!("unsupported integer width"),
         }
@@ -360,28 +370,11 @@ impl Codegen {
     }
 
     fn emit_store_param(&mut self, reg: usize, local: &FrameSlot) {
-        match local.ty {
-            Type::Int
-            | Type::UnsignedInt
-            | Type::Pointer(_)
-            | Type::Long
-            | Type::UnsignedLong
-            | Type::Enum { .. } => {
-                self.emit_line(format_args!("sw a{reg}, {}(s0)", local.offset));
-            }
-            Type::Char | Type::UnsignedChar | Type::SignedChar => {
-                self.emit_line(format_args!("andi a{reg}, a{reg}, 255"));
-                self.emit_line(format_args!("sb a{reg}, {}(s0)", local.offset));
-            }
-            Type::Array { .. } => unreachable!("array rvalues should have decayed before codegen"),
-            Type::IncompleteArray { .. } => {
-                unreachable!("incomplete arrays should have been handled before codegen")
-            }
-            Type::Function(_) => unreachable!("function values should have decayed before codegen"),
-            Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                unreachable!("{} types should be rejected before codegen", local.ty)
-            }
-        }
+        self.emit_line(format_args!(
+            "{} a{reg}, {}(s0)",
+            store_instruction(&local.ty),
+            local.offset
+        ));
     }
 
     fn emit_call_args(&mut self, args: &[TypedExpr]) {
@@ -462,26 +455,7 @@ impl Codegen {
     }
 
     fn emit_load_from_addr(&mut self, ty: &Type) {
-        match ty {
-            Type::Char | Type::UnsignedChar => self.emit_line(format_args!("lbu a0, 0(a0)")),
-            Type::SignedChar => self.emit_line(format_args!("lb a0, 0(a0)")),
-            Type::Int
-            | Type::UnsignedInt
-            | Type::Pointer(_)
-            | Type::Long
-            | Type::UnsignedLong
-            | Type::Enum { .. } => {
-                self.emit_line(format_args!("lw a0, 0(a0)"));
-            }
-            Type::Array { .. } => unreachable!("array rvalues should have decayed before codegen"),
-            Type::IncompleteArray { .. } => {
-                unreachable!("incomplete arrays should have been handled before codegen")
-            }
-            Type::Function(_) => unreachable!("function values should have decayed before codegen"),
-            Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                unreachable!("{ty} types should be rejected before codegen")
-            }
-        }
+        self.emit_line(format_args!("{} a0, 0(a0)", load_instruction(ty)));
     }
 
     fn emit_store_to_addr(&mut self, ty: &Type) {
@@ -489,28 +463,11 @@ impl Codegen {
     }
 
     fn emit_store_to_base_offset(&mut self, ty: &Type, base: &str, offset: i32) {
-        match ty {
-            Type::Char | Type::UnsignedChar | Type::SignedChar => {
-                self.emit_convert_to_type(ty);
-                self.emit_line(format_args!("sb a0, {offset}({base})"));
-            }
-            Type::Int
-            | Type::UnsignedInt
-            | Type::Pointer(_)
-            | Type::Long
-            | Type::UnsignedLong
-            | Type::Enum { .. } => {
-                self.emit_line(format_args!("sw a0, {offset}({base})"));
-            }
-            Type::Array { .. } => unreachable!("array rvalues should have decayed before codegen"),
-            Type::IncompleteArray { .. } => {
-                unreachable!("incomplete arrays should have been handled before codegen")
-            }
-            Type::Function(_) => unreachable!("function values should have decayed before codegen"),
-            Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                unreachable!("{ty} types should be rejected before codegen")
-            }
-        }
+        self.emit_convert_to_type(ty);
+        self.emit_line(format_args!(
+            "{} a0, {offset}({base})",
+            store_instruction(ty)
+        ));
     }
 
     fn emit_logical_and(&mut self, left: &TypedExpr, right: &TypedExpr) {
@@ -547,58 +504,25 @@ impl Codegen {
         self.emit_label(&end_label);
     }
 
-    #[allow(clippy::too_many_lines)]
     fn emit_binary_op(&mut self, op: BinaryOp, ty: &Type) {
+        let is_unsigned = ty.is_unsigned_integer();
+        let unsigned_comparison = is_unsigned || ty.is_pointer();
         match op {
             BinaryOp::Add => self.emit_line(format_args!("add a0, t0, a0")),
             BinaryOp::Subtract => self.emit_line(format_args!("sub a0, t0, a0")),
             BinaryOp::Multiply => self.emit_line(format_args!("mul a0, t0, a0")),
-            BinaryOp::Divide => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("div a0, t0, a0"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar => {
-                    self.emit_line(format_args!("divu a0, t0, a0"));
-                }
-                Type::Pointer(_) => {
-                    unreachable!("pointer arithmetic should be handled before emit_binary_op")
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
-            BinaryOp::Remainder => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("rem a0, t0, a0"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar => {
-                    self.emit_line(format_args!("remu a0, t0, a0"));
-                }
-                Type::Pointer(_) => {
-                    unreachable!("pointer arithmetic should be handled before emit_binary_op")
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
+            BinaryOp::Divide => {
+                debug_assert!(ty.is_integer());
+
+                let instr = if is_unsigned { "divu" } else { "div" };
+                self.emit_line(format_args!("{instr} a0, t0, a0"));
+            }
+            BinaryOp::Remainder => {
+                debug_assert!(ty.is_integer());
+
+                let instr = if is_unsigned { "remu" } else { "rem" };
+                self.emit_line(format_args!("{instr} a0, t0, a0"));
+            }
             BinaryOp::Equal => {
                 self.emit_line(format_args!("xor a0, t0, a0"));
                 self.emit_line(format_args!("seqz a0, a0"));
@@ -607,117 +531,42 @@ impl Codegen {
                 self.emit_line(format_args!("xor a0, t0, a0"));
                 self.emit_line(format_args!("snez a0, a0"));
             }
-            BinaryOp::Less => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("slt a0, t0, a0"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar | Type::Pointer(_) => {
-                    self.emit_line(format_args!("sltu a0, t0, a0"));
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
-            BinaryOp::LessEqual => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("slt a0, a0, t0"));
-                    self.emit_line(format_args!("xori a0, a0, 1"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar | Type::Pointer(_) => {
-                    self.emit_line(format_args!("sltu a0, a0, t0"));
-                    self.emit_line(format_args!("xori a0, a0, 1"));
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
-            BinaryOp::Greater => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("slt a0, a0, t0"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar | Type::Pointer(_) => {
-                    self.emit_line(format_args!("sltu a0, a0, t0"));
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
-            BinaryOp::GreaterEqual => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("slt a0, t0, a0"));
-                    self.emit_line(format_args!("xori a0, a0, 1"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar | Type::Pointer(_) => {
-                    self.emit_line(format_args!("sltu a0, t0, a0"));
-                    self.emit_line(format_args!("xori a0, a0, 1"));
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
+            BinaryOp::Less => {
+                debug_assert!(ty.is_integer() || ty.is_pointer());
+
+                let instr = if unsigned_comparison { "sltu" } else { "slt" };
+                self.emit_line(format_args!("{instr} a0, t0, a0"));
+            }
+            BinaryOp::LessEqual => {
+                debug_assert!(ty.is_integer() || ty.is_pointer());
+
+                let instr = if unsigned_comparison { "sltu" } else { "slt" };
+                self.emit_line(format_args!("{instr} a0, a0, t0"));
+                self.emit_line(format_args!("xori a0, a0, 1"));
+            }
+            BinaryOp::Greater => {
+                debug_assert!(ty.is_integer() || ty.is_pointer());
+
+                let instr = if unsigned_comparison { "sltu" } else { "slt" };
+                self.emit_line(format_args!("{instr} a0, a0, t0"));
+            }
+            BinaryOp::GreaterEqual => {
+                debug_assert!(ty.is_integer() || ty.is_pointer());
+
+                let instr = if unsigned_comparison { "sltu" } else { "slt" };
+                self.emit_line(format_args!("{instr} a0, t0, a0"));
+                self.emit_line(format_args!("xori a0, a0, 1"));
+            }
             BinaryOp::BitAnd => self.emit_line(format_args!("and a0, a0, t0")),
             BinaryOp::BitXor => self.emit_line(format_args!("xor a0, a0, t0")),
             BinaryOp::BitOr => self.emit_line(format_args!("or a0, a0, t0")),
             BinaryOp::ShiftLeft => self.emit_line(format_args!("sll a0, t0, a0")),
-            BinaryOp::ShiftRight => match ty {
-                Type::Int | Type::Char | Type::Long | Type::SignedChar | Type::Enum { .. } => {
-                    self.emit_line(format_args!("sra a0, t0, a0"));
-                }
-                Type::UnsignedInt | Type::UnsignedLong | Type::UnsignedChar => {
-                    self.emit_line(format_args!("srl a0, t0, a0"));
-                }
-                Type::Pointer(_) => {
-                    unreachable!("pointer arithmetic should be handled before emit_binary_op")
-                }
-                Type::Array { .. } => {
-                    unreachable!("array rvalues should have decayed before codegen")
-                }
-                Type::IncompleteArray { .. } => {
-                    unreachable!("incomplete arrays should have been handled before codegen")
-                }
-                Type::Function(_) => {
-                    unreachable!("function values should have decayed before codegen")
-                }
-                Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                    unreachable!("{ty} types should be rejected before codegen")
-                }
-            },
+            BinaryOp::ShiftRight => {
+                debug_assert!(ty.is_integer());
+
+                let instr = if is_unsigned { "srl" } else { "sra" };
+                self.emit_line(format_args!("{instr} a0, t0, a0"));
+            }
             BinaryOp::LogicalAnd | BinaryOp::LogicalOr => unreachable!(),
         }
     }
@@ -1367,5 +1216,25 @@ fn global_init_int_value(init: Option<&GlobalInitializer>) -> i64 {
         Some(GlobalInitializer::List(_)) => {
             unreachable!("scalar global initializer cannot be list after sema")
         }
+    }
+}
+
+fn store_instruction(ty: &Type) -> &'static str {
+    match ty.size() {
+        1 => "sb",
+        2 => "sh",
+        4 => "sw",
+        _ => unreachable!("no other integer sizes allowed"),
+    }
+}
+
+fn load_instruction(ty: &Type) -> &'static str {
+    match (ty.size(), ty.is_unsigned_integer()) {
+        (1, false) => "lb",
+        (1, true) => "lbu",
+        (2, false) => "lh",
+        (2, true) => "lhu",
+        (4, _) => "lw",
+        _ => unreachable!("no other integer sizes allowed"),
     }
 }

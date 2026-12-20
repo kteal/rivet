@@ -23,6 +23,8 @@ pub enum Type {
     UnsignedChar,
     Long,
     UnsignedLong,
+    Short,
+    UnsignedShort,
     Pointer(Box<Self>),
     Array {
         element: Box<Self>,
@@ -133,7 +135,9 @@ impl Type {
             | Self::Pointer(_)
             | Self::Long
             | Self::UnsignedLong
-            | Self::Enum { .. } => self.size(),
+            | Self::Enum { .. }
+            | Self::Short
+            | Self::UnsignedShort => self.size(),
             Self::Array { element, .. } => element.align(),
             Self::Struct { fields } => Self::struct_align(fields),
             Self::StructTag { fields, .. } => fields.as_ref().map_or_else(
@@ -272,6 +276,8 @@ impl Type {
                 Some(IntegerProperties::new(8, false, IntegerRank::Char))
             }
             Self::SignedChar => Some(IntegerProperties::new(8, true, IntegerRank::Char)),
+            Self::Short => Some(IntegerProperties::new(16, true, IntegerRank::Short)),
+            Self::UnsignedShort => Some(IntegerProperties::new(16, false, IntegerRank::Short)),
             Self::Int | Self::Enum { .. } => {
                 Some(IntegerProperties::new(32, true, IntegerRank::Int))
             }
@@ -293,6 +299,8 @@ impl std::fmt::Display for Type {
             Self::UnsignedChar => write!(f, "unsigned char"),
             Self::Long => write!(f, "long"),
             Self::UnsignedLong => write!(f, "unsigned long"),
+            Self::Short => write!(f, "short"),
+            Self::UnsignedShort => write!(f, "unsigned short"),
             Self::Void => write!(f, "void"),
             Self::Pointer(inner) => write!(f, "{inner} *"),
             Self::Array { element, len } => {
@@ -347,6 +355,7 @@ pub const fn align_to(value: usize, align: usize) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IntegerRank {
     Char,
+    Short,
     Int,
     Long,
 }
@@ -355,6 +364,7 @@ impl IntegerRank {
     const fn unsigned_type(self) -> Type {
         match self {
             Self::Char => Type::UnsignedChar,
+            Self::Short => Type::UnsignedShort,
             Self::Int => Type::UnsignedInt,
             Self::Long => Type::UnsignedLong,
         }
@@ -384,6 +394,8 @@ impl IntegerProperties {
         match (self.width, self.signed) {
             (8, false) => i64::from(value as u8),
             (8, true) => i64::from(value as i8),
+            (16, false) => i64::from(value as u16),
+            (16, true) => i64::from(value as i16),
             (32, false) => i64::from(value as u32),
             (32, true) => i64::from(value as i32),
             _ => unreachable!("other integer widths not supported"),

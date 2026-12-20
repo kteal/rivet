@@ -2138,3 +2138,101 @@ fn qemu_pointer_cast_preserves_address_through_void_pointer() {
         42,
     );
 }
+
+#[test]
+fn qemu_short_parameters_preserve_low_halfword() {
+    run_qemu_case(
+        "short-parameters",
+        "int check(short x, unsigned short y) { return x == -1234 && y == 60000; }
+         int main(void) { return check(-1234, 60000); }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_short_casts_and_returns_match_constant_evaluation() {
+    run_qemu_case(
+        "short-casts-and-returns",
+        "enum { S = (short)65535, U = (unsigned short)-1 };
+         short narrow(int x) { return x; }
+         int main(void) {
+             int x = 65535;
+             return S == -1 && U == 65535 && narrow(x) == S
+                 && (short)x == S && (unsigned short)S == U;
+         }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_unsigned_short_arithmetic_promotes_to_int() {
+    run_qemu_case(
+        "short-promotions",
+        "int main(void) {
+             unsigned short x = 65535;
+             unsigned short y = 1;
+             return x + y == 65536 && y - x < 0 && sizeof(x + y) == 4;
+         }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_short_array_stores_preserve_neighbors_and_assignment_value() {
+    run_qemu_case(
+        "short-array-stores",
+        "short a[3] = {7, 0, 42};
+         int main(void) {
+             short *p = a + 1;
+             int x = (*p = 65535);
+             return sizeof(a) == 6 && x == -1 && a[1] == -1 && a[0] == 7 && a[2] == 42;
+         }",
+        1,
+    );
+}
+
+#[test]
+#[ignore = "GAP-011: global array zero-fill treats struct elements as scalars"]
+fn qemu_global_struct_array_is_zero_initialized() {
+    run_qemu_case(
+        "global-struct-array-zero-fill",
+        "struct S { int x; int y; };
+         struct S a[2];
+         int main(void) { return a[0].x | a[1].y; }",
+        0,
+    );
+}
+
+#[test]
+fn qemu_global_int_is_aligned_after_short() {
+    run_qemu_case(
+        "global-int-alignment",
+        "short x = 2; int y = 3;
+         int main(void) { return (unsigned int)&y % 4; }",
+        0,
+    );
+}
+
+#[test]
+fn qemu_global_alignment_static_short_after_char() {
+    run_qemu_case(
+        "global-align-static-short",
+        "char c = 1; static short x = 42;
+         int main(void) { return (unsigned int)&x % 2; }",
+        0,
+    );
+}
+
+#[test]
+fn qemu_global_alignment_array_and_struct_after_char() {
+    run_qemu_case(
+        "global-align-aggregates",
+        "struct S { char tag; int n; };
+         char c = 1; int a[3] = {42};
+         char d = 2; struct S s;
+         int main(void) {
+             return (unsigned int)&a[0] % 4 || (unsigned int)&s % 4;
+         }",
+        0,
+    );
+}

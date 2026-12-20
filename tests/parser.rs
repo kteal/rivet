@@ -1929,3 +1929,52 @@ fn rejects_empty_enum_definition() {
 
     assert_eq!(err.message, "enum must have at least one enumerator");
 }
+
+#[test]
+fn parses_short_with_implicit_signedness() {
+    for spec in ["short", "short int", "int short"] {
+        let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
+        assert_eq!(single_decl(&decl).ty, Type::Short, "{spec}");
+    }
+}
+
+#[test]
+fn parses_short_with_explicit_signedness_in_either_order() {
+    for (sign, expected) in [("signed", Type::Short), ("unsigned", Type::UnsignedShort)] {
+        for spec in [
+            format!("{sign} short"),
+            format!("short {sign}"),
+            format!("{sign} short int"),
+            format!("short {sign} int"),
+            format!("int short {sign}"),
+        ] {
+            let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
+            assert_eq!(single_decl(&decl).ty, expected, "{spec}");
+        }
+    }
+}
+
+#[test]
+fn rejects_conflicting_short_specifiers() {
+    for spec in [
+        "short short",
+        "short long",
+        "short char",
+        "short void",
+        "signed unsigned short",
+    ] {
+        parse_source_err(&format!("int main(void) {{ {spec} x; }}"));
+    }
+}
+
+#[test]
+#[ignore = "repeated signed, unsigned, and void specifiers collapse into boolean flags"]
+fn rejects_repeated_builtin_specifiers() {
+    for decl in [
+        "unsigned unsigned int x;",
+        "signed signed short x;",
+        "void void *x;",
+    ] {
+        parse_source_err(&format!("int main(void) {{ {decl} return 0; }}"));
+    }
+}

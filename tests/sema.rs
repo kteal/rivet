@@ -5982,3 +5982,17 @@ fn constant_cast_preserves_operand_error_span() {
 fn constant_cast_does_not_fold_through_pointers() {
     assert_folded_integer("(int)(int *)0", Err(ConstEvalErrorKind::NotConstant));
 }
+
+#[test]
+#[ignore = "GAP-013: logical negation is not folded"]
+fn constant_unary_logical_not() {
+    assert_folded_integer("!0", Ok(1));
+    assert_folded_integer("!42", Ok(0));
+}
+
+#[test]
+#[ignore = "GAP-013: bitwise complement is not folded"]
+fn constant_unary_bitwise_not() {
+    assert_folded_integer("~0", Ok(-1));
+    assert_folded_integer("~0U", Ok(i64::from(u32::MAX)));
+}

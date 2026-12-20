@@ -197,6 +197,7 @@ Types and semantic analysis:
 - [x] `unsigned char`
 - [x] `unsigned int`
 - [x] bare `unsigned` as `unsigned int`
+- [x] 16-bit `short`, `signed short`, and `unsigned short` with optional `int`
 - [x] `long`
 - [x] `unsigned long`
 - [x] `signed`, `signed int`, `signed long`, and `signed long int`
@@ -208,7 +209,6 @@ Types and semantic analysis:
 - [x] explicit pointer/integer casts while keeping implicit pointer/integer assignments restricted
 - [ ] full integer conversion rules
 - [ ] remaining signedness spelling and combinations
-- [ ] other non-`int` scalar types: `short`, `unsigned short`
 - [x] project-local typedef compatibility for integer aliases
 - [ ] standard-library and fixed-width typedef compatibility
 - [ ] `bool`, `true`, `false`

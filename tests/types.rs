@@ -10,6 +10,8 @@ fn rv32_integer_properties_match_storage_and_rank() {
         (Type::Char, 8, false, IntegerRank::Char),
         (Type::UnsignedChar, 8, false, IntegerRank::Char),
         (Type::SignedChar, 8, true, IntegerRank::Char),
+        (Type::Short, 16, true, IntegerRank::Short),
+        (Type::UnsignedShort, 16, false, IntegerRank::Short),
         (Type::Int, 32, true, IntegerRank::Int),
         (Type::UnsignedInt, 32, false, IntegerRank::Int),
         (Type::Long, 32, true, IntegerRank::Long),
@@ -33,7 +35,8 @@ fn rv32_integer_properties_match_storage_and_rank() {
 
 #[test]
 fn integer_rank_increases_even_when_int_and_long_have_equal_width() {
-    assert!(IntegerRank::Char < IntegerRank::Int);
+    assert!(IntegerRank::Char < IntegerRank::Short);
+    assert!(IntegerRank::Short < IntegerRank::Int);
     assert!(IntegerRank::Int < IntegerRank::Long);
 }
 
@@ -125,5 +128,15 @@ fn integer_conversion_uses_destination_width_and_signedness() {
     ] {
         let properties = ty.integer_properties().unwrap();
         assert_eq!(properties.convert_value(input), expected, "{ty:?} {input}");
+    }
+}
+
+#[test]
+fn rv32_shorts_are_halfwords_and_promote_to_int() {
+    for ty in [Type::Short, Type::UnsignedShort] {
+        assert_eq!(ty.size(), 2);
+        assert_eq!(ty.align(), 2);
+        assert_eq!(ty.promoted(), Some(Type::Int));
+        assert_eq!(Type::usual_arithmetic_type(&ty, &ty), Type::Int);
     }
 }
