@@ -15,7 +15,8 @@ use rivet::preprocess::preprocess;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
 use rivet::typed_ast::{
-    GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl, TypedInitializer, TypedStatement,
+    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExprKind, TypedExternalDecl,
+    TypedInitializer, TypedStatement,
 };
 use rivet::types::{FunctionType, Type};
 
@@ -275,13 +276,7 @@ fn accepts_global_declaration_with_scalar_initializer() {
     assert_eq!(global.id, GlobalId(0));
     assert_eq!(global.ty, Type::Int);
     assert_eq!(global.name, "g");
-    let Some(TypedInitializer::Expr(init)) = &global.init else {
-        panic!("expected scalar initializer");
-    };
-    assert!(matches!(
-        init.kind,
-        TypedExprKind::IntLiteral { value: 3, .. }
-    ));
+    assert_eq!(global.init, Some(GlobalInitializer::Scalar(3)));
 }
 
 #[test]
@@ -313,10 +308,7 @@ fn accepts_global_array_initializer_list() {
             len: 2,
         }
     );
-    let Some(TypedInitializer::List(values)) = &global.init else {
-        panic!("expected array initializer");
-    };
-    assert_eq!(values.len(), 2);
+    assert_eq!(global.init, Some(GlobalInitializer::List(vec![1, 2])));
 }
 
 #[test]
@@ -335,10 +327,29 @@ fn string_literal_infers_global_char_array_size() {
         }
     );
 
-    let Some(TypedInitializer::List(values)) = &global.init else {
-        panic!("expected array initializer");
+    assert_eq!(
+        global.init,
+        Some(GlobalInitializer::List(vec![97, 98, 99, 0]))
+    );
+}
+
+#[test]
+fn global_initializers_store_evaluated_expressions() {
+    let program = check_source(
+        "int x = 2 + 3;
+         int a[2] = {-1, 1 ? 42 : 1 / 0};
+         int main(void) { return x; }",
+    );
+    let [
+        TypedExternalDecl::Global(x),
+        TypedExternalDecl::Global(a),
+        ..,
+    ] = program.declarations.as_slice()
+    else {
+        panic!("expected two global declarations");
     };
-    assert_eq!(values.len(), 4);
+    assert_eq!(x.init, Some(GlobalInitializer::Scalar(5)));
+    assert_eq!(a.init, Some(GlobalInitializer::List(vec![-1, 42])));
 }
 
 #[test]

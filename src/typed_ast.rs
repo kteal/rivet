@@ -3,6 +3,12 @@ use crate::source::Span;
 use crate::types::Type;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GlobalInitializer {
+    Scalar(i64),
+    List(Vec<i64>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
     pub declarations: Vec<TypedExternalDecl>,
     pub eof_span: Span,
@@ -30,7 +36,7 @@ pub struct TypedGlobalDecl {
     pub ty: Type,
     pub name: String,
     pub name_span: Span,
-    pub init: Option<TypedInitializer>,
+    pub init: Option<GlobalInitializer>,
     pub linkage: Linkage,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]

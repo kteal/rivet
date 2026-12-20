@@ -9,8 +9,9 @@ use crate::types::{FunctionType, StructField, Type, format_type_list};
 
 use crate::const_eval::ConstEvalErrorKind;
 use crate::typed_ast::{
-    GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl, TypedFunction,
-    TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram, TypedStatement,
+    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
+    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram,
+    TypedStatement,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2170,23 +2171,25 @@ impl Checker {
             .as_ref()
             .map(|init| self.check_initializer(&global_symbol.ty, global.name_span, init))
             .transpose()?;
-        match &typed_init {
-            Some(TypedInitializer::Expr(expr)) => {
-                Self::eval_typed_integer_constant_expr(expr)?;
-            }
+        let global_init = match &typed_init {
+            Some(TypedInitializer::Expr(expr)) => Some(GlobalInitializer::Scalar(
+                Self::eval_typed_integer_constant_expr(expr)?,
+            )),
             Some(TypedInitializer::List(exprs)) => {
-                for expr in exprs {
-                    Self::eval_typed_integer_constant_expr(expr)?;
-                }
+                let values = exprs
+                    .iter()
+                    .map(Self::eval_typed_integer_constant_expr)
+                    .collect::<Result<Vec<_>, _>>()?;
+                Some(GlobalInitializer::List(values))
             }
-            None => (),
-        }
+            None => None,
+        };
         Ok(TypedGlobalDecl {
             id: global_symbol.id,
             ty: global_symbol.ty,
             name: global.name.clone(),
             name_span: global.name_span,
-            init: typed_init,
+            init: global_init,
             linkage: global_symbol.linkage,
         })
     }

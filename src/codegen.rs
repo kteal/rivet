@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
 use crate::typed_ast::{
-    GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl, TypedFunction,
-    TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
+    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
+    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
 };
 use crate::types::{IntegerProperties, Type};
 use std::collections::HashMap;
@@ -262,20 +262,17 @@ impl Codegen {
         }
     }
 
-    fn emit_global_array(&mut self, element: &Type, len: usize, init: Option<&TypedInitializer>) {
+    fn emit_global_array(&mut self, element: &Type, len: usize, init: Option<&GlobalInitializer>) {
         let values = match init {
-            None => vec![],
-            Some(TypedInitializer::List(values)) => values.clone(),
-            Some(TypedInitializer::Expr(_)) => {
+            None => &[],
+            Some(GlobalInitializer::List(values)) => values.as_slice(),
+            Some(GlobalInitializer::Scalar(_)) => {
                 unreachable!("array global initializer cannot be scalar after sema")
             }
         };
 
-        for expr in &values {
-            let value = expr
-                .eval_integer_constant_expr()
-                .expect("global array initializer should be integer constant");
-            self.emit_global_scalar_value(element, value);
+        for value in values {
+            self.emit_global_scalar_value(element, *value);
         }
 
         for _ in values.len()..len {
@@ -1363,13 +1360,11 @@ pub fn generate(program: &TypedProgram, target: CodegenTarget) -> String {
     codegen.emit_program(program)
 }
 
-fn global_init_int_value(init: Option<&TypedInitializer>) -> i64 {
+fn global_init_int_value(init: Option<&GlobalInitializer>) -> i64 {
     match init {
         None => 0,
-        Some(TypedInitializer::Expr(expr)) => expr
-            .eval_integer_constant_expr()
-            .expect("global initializer should be integer constant"),
-        Some(TypedInitializer::List(_)) => {
+        Some(GlobalInitializer::Scalar(v)) => *v,
+        Some(GlobalInitializer::List(_)) => {
             unreachable!("scalar global initializer cannot be list after sema")
         }
     }
