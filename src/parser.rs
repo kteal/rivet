@@ -64,7 +64,7 @@ struct Declaration {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DeclSpec {
     storage_class: Option<StorageClass>,
-    type_specifiers: Vec<TypeSpecifier>,
+    type_specifiers: Vec<(TypeSpecifier, Span)>,
     qualifiers: Vec<TypeQualifier>,
 }
 
@@ -83,7 +83,7 @@ enum TypeSpecifier {
     Unsigned,
     Long,
     Short,
-    TypedefName { name: String, span: Span },
+    TypedefName(String),
     Void,
     Struct(Type),
     Enum(Type),
@@ -94,15 +94,82 @@ enum TypeQualifier {
     Const,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BaseType {
+    Int,
+    Char,
+    Void,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Signedness {
+    Signed,
+    Unsigned,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TypeWidth {
+    Short,
+    Long,
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 struct TypeSpec {
-    unsigned: bool,
-    signed: bool,
-    void: bool,
-    int_count: usize,
-    char_count: usize,
-    long_count: usize,
-    short_count: usize,
+    base_type: Option<BaseType>,
+    signedness: Option<Signedness>,
+    type_width: Option<TypeWidth>,
+}
+
+impl TypeSpec {
+    fn set_specifier<T>(
+        field: &mut Option<T>,
+        value: T,
+        category: &str,
+        span: Span,
+    ) -> Result<(), ParseError> {
+        if field.replace(value).is_some() {
+            Err(ParseError {
+                message: format!("multiple {category} specifiers"),
+                span,
+            })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn add_specifier(
+        &mut self,
+        type_specifier: &TypeSpecifier,
+        span: Span,
+    ) -> Result<(), ParseError> {
+        match type_specifier {
+            TypeSpecifier::Unsigned => Self::set_specifier(
+                &mut self.signedness,
+                Signedness::Unsigned,
+                "signedness",
+                span,
+            ),
+            TypeSpecifier::Signed => {
+                Self::set_specifier(&mut self.signedness, Signedness::Signed, "signedness", span)
+            }
+            TypeSpecifier::Void => {
+                Self::set_specifier(&mut self.base_type, BaseType::Void, "base type", span)
+            }
+            TypeSpecifier::Int => {
+                Self::set_specifier(&mut self.base_type, BaseType::Int, "base type", span)
+            }
+            TypeSpecifier::Char => {
+                Self::set_specifier(&mut self.base_type, BaseType::Char, "base type", span)
+            }
+            TypeSpecifier::Long => {
+                Self::set_specifier(&mut self.type_width, TypeWidth::Long, "type width", span)
+            }
+            TypeSpecifier::Short => {
+                Self::set_specifier(&mut self.type_width, TypeWidth::Short, "type width", span)
+            }
+            _ => unreachable!("non builtin types handled already"),
+        }
+    }
 }
 
 // One declarator inside a declaration, plus its optional initializer.
@@ -582,7 +649,7 @@ impl Parser {
         spec.storage_class.is_none()
             && spec.type_specifiers.len() == 1
             && matches!(
-                spec.type_specifiers[0],
+                spec.type_specifiers[0].0,
                 TypeSpecifier::Struct(_) | TypeSpecifier::Enum(_)
             )
     }
@@ -775,6 +842,7 @@ impl Parser {
         let mut saw_type = false;
 
         loop {
+            let span = self.peek().span;
             match self.peek_kind() {
                 // storage class
                 TokenKind::KwTypedef => {
@@ -827,43 +895,43 @@ impl Parser {
                 // type specifiers
                 TokenKind::KwUnsigned => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Unsigned);
+                    spec.type_specifiers.push((TypeSpecifier::Unsigned, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwSigned => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Signed);
+                    spec.type_specifiers.push((TypeSpecifier::Signed, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwInt => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Int);
+                    spec.type_specifiers.push((TypeSpecifier::Int, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwChar => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Char);
+                    spec.type_specifiers.push((TypeSpecifier::Char, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwLong => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Long);
+                    spec.type_specifiers.push((TypeSpecifier::Long, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwShort => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Short);
+                    spec.type_specifiers.push((TypeSpecifier::Short, span));
                     saw_any = true;
                     saw_type = true;
                 }
                 TokenKind::KwVoid => {
                     self.advance();
-                    spec.type_specifiers.push(TypeSpecifier::Void);
+                    spec.type_specifiers.push((TypeSpecifier::Void, span));
                     saw_any = true;
                     saw_type = true;
                 }
@@ -876,7 +944,7 @@ impl Parser {
                     }
 
                     let struct_spec = self.parse_struct_specifier()?;
-                    spec.type_specifiers.push(struct_spec);
+                    spec.type_specifiers.push((struct_spec, span));
                     saw_any = true;
                     saw_type = true;
                 }
@@ -889,16 +957,16 @@ impl Parser {
                     }
 
                     let enum_spec = self.parse_enum_specifier()?;
-                    spec.type_specifiers.push(enum_spec);
+                    spec.type_specifiers.push((enum_spec, span));
                     saw_any = true;
                     saw_type = true;
                 }
 
                 TokenKind::Ident(name) if !saw_type && self.is_typedef_name(name) => {
                     let name = name.clone();
-                    let span = self.advance().span;
+                    self.advance();
                     spec.type_specifiers
-                        .push(TypeSpecifier::TypedefName { name, span });
+                        .push((TypeSpecifier::TypedefName(name), span));
                     saw_any = true;
                     saw_type = true;
                 }
@@ -924,9 +992,9 @@ impl Parser {
         let mut struct_ty = None;
         let mut enum_ty = None;
 
-        for type_specifier in &spec.type_specifiers {
+        for (type_specifier, span) in &spec.type_specifiers {
             match type_specifier {
-                TypeSpecifier::TypedefName { name, span } => {
+                TypeSpecifier::TypedefName(name) => {
                     if typedef_name.is_some() {
                         return Err(ParseError {
                             message: "multiple typedef names in declaration specifier".to_string(),
@@ -935,19 +1003,18 @@ impl Parser {
                     }
                     typedef_name = Some((name, *span));
                 }
-
-                TypeSpecifier::Unsigned => type_spec.unsigned = true,
-                TypeSpecifier::Signed => type_spec.signed = true,
-                TypeSpecifier::Void => type_spec.void = true,
-                TypeSpecifier::Int => type_spec.int_count += 1,
-                TypeSpecifier::Char => type_spec.char_count += 1,
-                TypeSpecifier::Long => type_spec.long_count += 1,
-                TypeSpecifier::Short => type_spec.short_count += 1,
+                TypeSpecifier::Char
+                | TypeSpecifier::Short
+                | TypeSpecifier::Int
+                | TypeSpecifier::Long
+                | TypeSpecifier::Signed
+                | TypeSpecifier::Unsigned
+                | TypeSpecifier::Void => type_spec.add_specifier(type_specifier, *span)?,
                 TypeSpecifier::Struct(ty) => {
                     if struct_ty.is_some() {
                         return Err(ParseError {
                             message: "multiple struct specifiers".to_string(),
-                            span,
+                            span: *span,
                         });
                     }
                     struct_ty = Some(ty.clone());
@@ -956,7 +1023,7 @@ impl Parser {
                     if enum_ty.is_some() {
                         return Err(ParseError {
                             message: "multiple enum specifiers".to_string(),
-                            span,
+                            span: *span,
                         });
                     }
                     enum_ty = Some(ty.clone());
@@ -964,13 +1031,7 @@ impl Parser {
             }
         }
 
-        let saw_builtin = type_spec.unsigned
-            || type_spec.signed
-            || type_spec.void
-            || type_spec.int_count > 0
-            || type_spec.char_count > 0
-            || type_spec.long_count > 0
-            || type_spec.short_count > 0;
+        let saw_builtin = type_spec != TypeSpec::default();
         if let Some(ty) = struct_ty {
             if saw_builtin || typedef_name.is_some() {
                 return Err(ParseError {
@@ -1010,46 +1071,54 @@ impl Parser {
     }
 
     fn lower_type_spec(spec: TypeSpec, span: Span) -> Result<Type, ParseError> {
-        match (
-            spec.unsigned,
-            spec.signed,
-            spec.void,
-            spec.int_count,
-            spec.char_count,
-            spec.long_count,
-            spec.short_count,
-        ) {
+        match (spec.base_type, spec.signedness, spec.type_width) {
+            // no type specified
+            (None, None, None) => Err(ParseError {
+                message: "type specifier required".to_string(),
+                span,
+            }),
+
             // int, signed, signed int
-            (false, false, false, 1, 0, 0, 0) | (false, true, false, 0 | 1, 0, 0, 0) => {
-                Ok(Type::Int)
-            }
+            (None | Some(BaseType::Int), None | Some(Signedness::Signed), None) => Ok(Type::Int),
 
             // unsigned, unsigned int
-            (true, false, false, 0 | 1, 0, 0, 0) => Ok(Type::UnsignedInt),
+            (None | Some(BaseType::Int), Some(Signedness::Unsigned), None) => Ok(Type::UnsignedInt),
 
             // char
-            (false, false, false, 0, 1, 0, 0) => Ok(Type::Char),
+            (Some(BaseType::Char), None, None) => Ok(Type::Char),
 
             // unsigned char
-            (true, false, false, 0, 1, 0, 0) => Ok(Type::UnsignedChar),
+            (Some(BaseType::Char), Some(Signedness::Unsigned), None) => Ok(Type::UnsignedChar),
 
             // signed char
-            (false, true, false, 0, 1, 0, 0) => Ok(Type::SignedChar),
-
-            // long, long int, signed long, signed long int
-            (false, _, false, 0 | 1, 0, 1, 0) => Ok(Type::Long),
-
-            // unsigned long, unsigned long int
-            (true, false, false, 0 | 1, 0, 1, 0) => Ok(Type::UnsignedLong),
+            (Some(BaseType::Char), Some(Signedness::Signed), None) => Ok(Type::SignedChar),
 
             // short, short int, signed short, signed short int
-            (false, _, false, 0 | 1, 0, 0, 1) => Ok(Type::Short),
+            (
+                None | Some(BaseType::Int),
+                None | Some(Signedness::Signed),
+                Some(TypeWidth::Short),
+            ) => Ok(Type::Short),
 
             // unsigned short, unsigned short int
-            (true, false, false, 0 | 1, 0, 0, 1) => Ok(Type::UnsignedShort),
+            (None | Some(BaseType::Int), Some(Signedness::Unsigned), Some(TypeWidth::Short)) => {
+                Ok(Type::UnsignedShort)
+            }
+
+            // long, long int, signed long, signed long int
+            (
+                None | Some(BaseType::Int),
+                None | Some(Signedness::Signed),
+                Some(TypeWidth::Long),
+            ) => Ok(Type::Long),
+
+            // unsigned long, unsigned long int
+            (None | Some(BaseType::Int), Some(Signedness::Unsigned), Some(TypeWidth::Long)) => {
+                Ok(Type::UnsignedLong)
+            }
 
             // void
-            (false, false, true, 0, 0, 0, 0) => Ok(Type::Void),
+            (Some(BaseType::Void), None, None) => Ok(Type::Void),
 
             _ => Err(ParseError {
                 message: "unsupported or invalid type specifier combination".to_string(),

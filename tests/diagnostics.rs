@@ -72,7 +72,7 @@ fn semantic_errors_include_filename_line_and_column() {
         "stderr should point at the undeclared identifier, got {stderr:?}"
     );
     assert!(
-        stderr.contains("undeclared identifier 'x'"),
+        stderr.contains("error: undeclared identifier 'x'"),
         "stderr should explain the semantic problem, got {stderr:?}"
     );
 }
@@ -96,11 +96,6 @@ fn duplicate_parameter_errors_point_at_duplicate_parameter() {
 
 #[test]
 fn semantic_errors_are_reported_before_codegen() {
-    assert_diagnostic_contains(
-        "semantic-undeclared-return",
-        "int main() {\n    return x;\n}\n",
-        "error: undeclared identifier 'x'",
-    );
     assert_diagnostic_contains(
         "semantic-undeclared-assignment",
         "int main() {\n    x = 1;\n    return 0;\n}\n",

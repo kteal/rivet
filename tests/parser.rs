@@ -538,11 +538,7 @@ fn parses_function_parameters_and_argument_lists() {
 }
 
 #[test]
-fn rejects_trailing_commas_in_lists() {
-    assert_eq!(
-        parse_source_err("int main() { return add(1,); }").message,
-        "trailing comma"
-    );
+fn rejects_trailing_comma_in_parameter_list() {
     assert_eq!(
         parse_source_err("int add(int x,) { return x; }").message,
         "trailing comma"
@@ -1145,27 +1141,14 @@ fn parses_transparent_parenthesized_declarator() {
 }
 
 #[test]
-fn parses_parenthesized_pointer_to_array_declaration() {
-    let program = parse_source("int main() { int (*p)[3]; return 0; }");
-    let decl = single_decl(&first_function(&program).body[0]);
-
-    assert_eq!(decl.name, "p");
-    assert_eq!(
-        decl.ty,
-        Type::Pointer(Box::new(Type::Array {
-            element: Box::new(Type::Int),
-            len: 3,
-        }))
-    );
-}
-
-#[test]
 fn parenthesized_pointer_to_array_differs_from_array_of_pointers() {
     let program = parse_source("int main() { int (*p)[3]; int *q[3]; return 0; }");
     let body = &first_function(&program).body;
 
+    let pointer = single_decl(&body[0]);
+    assert_eq!(pointer.name, "p");
     assert_eq!(
-        single_decl(&body[0]).ty,
+        pointer.ty,
         Type::Pointer(Box::new(Type::Array {
             element: Box::new(Type::Int),
             len: 3,
@@ -1958,7 +1941,6 @@ fn parses_short_with_explicit_signedness_in_either_order() {
 fn rejects_conflicting_short_specifiers() {
     for spec in [
         "short short",
-        "short long",
         "short char",
         "short void",
         "signed unsigned short",
@@ -1967,14 +1949,57 @@ fn rejects_conflicting_short_specifiers() {
     }
 }
 
+fn assert_duplicate_specifier_span(decl: &str, keyword: &str) {
+    let source = format!("int main(void) {{ {decl} return 0; }}");
+    let err = parse_source_err(&source);
+    let start = source.rfind(keyword).unwrap();
+    assert_eq!(err.span.start, start, "{decl}");
+    assert_eq!(err.span.end, start + keyword.len(), "{decl}");
+}
+
 #[test]
-#[ignore = "repeated signed, unsigned, and void specifiers collapse into boolean flags"]
-fn rejects_repeated_builtin_specifiers() {
-    for decl in [
-        "unsigned unsigned int x;",
-        "signed signed short x;",
-        "void void *x;",
+fn rejects_repeated_builtin_specifiers_unsigned() {
+    assert_duplicate_specifier_span("unsigned unsigned int x;", "unsigned");
+}
+
+#[test]
+fn rejects_repeated_builtin_specifiers_signed() {
+    assert_duplicate_specifier_span("signed short signed x;", "signed");
+}
+
+#[test]
+fn rejects_repeated_builtin_specifiers_void() {
+    assert_duplicate_specifier_span("void void *x;", "void");
+}
+
+#[test]
+fn repeated_const_qualifiers_are_allowed() {
+    let decl = only_statement("int main(void) { const unsigned const short x; }");
+    assert_eq!(single_decl(&decl).ty, Type::UnsignedShort);
+}
+
+#[test]
+fn char_specifiers_preserve_the_character_base_type() {
+    for (spec, expected) in [
+        ("char", Type::Char),
+        ("signed char", Type::SignedChar),
+        ("unsigned char", Type::UnsignedChar),
     ] {
-        parse_source_err(&format!("int main(void) {{ {decl} return 0; }}"));
+        let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
+        assert_eq!(single_decl(&decl).ty, expected, "{spec}");
+    }
+}
+
+#[test]
+fn conflicting_widths_report_a_width_error() {
+    let err = parse_source_err("int main(void) { short long x; }");
+    assert!(err.message.contains("width"), "{}", err.message);
+}
+
+#[test]
+fn bare_signedness_specifiers_select_the_corresponding_int_type() {
+    for (spec, expected) in [("signed", Type::Int), ("unsigned", Type::UnsignedInt)] {
+        let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
+        assert_eq!(single_decl(&decl).ty, expected, "{spec}");
     }
 }

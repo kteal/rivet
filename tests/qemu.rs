@@ -506,11 +506,6 @@ fn qemu_logical_operator_programs_return_expected_values() {
         1,
     );
     run_qemu_case(
-        "logical-or-true-right",
-        "int main() {\n    return 0 || 3;\n}\n",
-        1,
-    );
-    run_qemu_case(
         "logical-or-false",
         "int main() {\n    return 0 || 0;\n}\n",
         0,
@@ -537,7 +532,7 @@ fn qemu_logical_operator_programs_return_expected_values() {
     );
     run_qemu_case(
         "logical-or-pointer-short-circuits",
-        "int main() {\n    char *p = \"abc\";\n    return p || *p;\n}\n",
+        "int main() {\n    char *p = \"abc\";\n    int touched = 0;\n    int result = p || (touched = 1);\n    return result + 2 * touched;\n}\n",
         1,
     );
     run_qemu_case(

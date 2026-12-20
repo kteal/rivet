@@ -866,22 +866,6 @@ fn accepts_parameter_usage_as_local() {
 }
 
 #[test]
-fn rejects_duplicate_parameter_names() {
-    let program = program_with_functions(vec![function_with_params(
-        "main",
-        &["x", "x"],
-        vec![return_stmt(Expr::Variable {
-            name: "x".to_string(),
-            span: span(),
-        })],
-    )]);
-
-    let err = check(&program).expect_err("semantic check should fail");
-
-    assert_eq!(err.message, "duplicate local variable 'x'");
-}
-
-#[test]
 fn duplicate_parameter_errors_point_at_duplicate_parameter() {
     let duplicate_span = span_from(20, 21);
     let program = program_with_functions(vec![FunctionDef {
@@ -1080,33 +1064,12 @@ fn rejects_call_with_too_many_arguments_for_signature() {
 }
 
 #[test]
-fn rejects_function_with_more_than_eight_parameters() {
-    let program = program_with_functions(vec![function_with_params(
-        "main",
-        &["a", "b", "c", "d", "e", "f", "g", "h", "i"],
-        vec![return_stmt(Expr::IntLiteral {
-            value: 0,
-            suffix: IntLiteralSuffix::None,
-            base: IntLiteralBase::Decimal,
-            span: span(),
-        })],
-    )]);
-
-    let err = check(&program).expect_err("semantic check should fail");
-
-    assert_eq!(
-        err.message,
-        "too many parameters in function main, got 9, max 8"
-    );
-}
-
-#[test]
-fn too_many_parameter_errors_point_at_ninth_parameter() {
-    let ninth_span = span_from(50, 51);
+fn too_many_parameter_errors_point_at_function_name() {
+    let name_span = span_from(4, 8);
     let program = program_with_functions(vec![FunctionDef {
         linkage: rivet::ast::Linkage::External,
         return_type: Type::Int,
-        name_span: span_from(4, 8),
+        name_span,
         name: "main".to_string(),
         params: vec![
             param_with_span(Type::Int, "a", span_from(13, 14)),
@@ -1117,7 +1080,7 @@ fn too_many_parameter_errors_point_at_ninth_parameter() {
             param_with_span(Type::Int, "f", span_from(38, 39)),
             param_with_span(Type::Int, "g", span_from(43, 44)),
             param_with_span(Type::Int, "h", span_from(48, 49)),
-            param_with_span(Type::Int, "i", ninth_span),
+            param_with_span(Type::Int, "i", span_from(50, 51)),
         ],
         body: vec![return_stmt(Expr::IntLiteral {
             value: 0,
@@ -1133,7 +1096,7 @@ fn too_many_parameter_errors_point_at_ninth_parameter() {
         err.message,
         "too many parameters in function main, got 9, max 8"
     );
-    assert_eq!(err.span, span_from(4, 8));
+    assert_eq!(err.span, name_span);
 }
 
 #[test]
