@@ -5984,15 +5984,19 @@ fn constant_cast_does_not_fold_through_pointers() {
 }
 
 #[test]
-#[ignore = "GAP-013: logical negation is not folded"]
 fn constant_unary_logical_not() {
     assert_folded_integer("!0", Ok(1));
     assert_folded_integer("!42", Ok(0));
+    assert_folded_integer("!-1", Ok(0));
+    assert_folded_integer("!!42U", Ok(1));
+    assert_folded_integer("!(1 / 0)", Err(ConstEvalErrorKind::DivisionByZero));
 }
 
 #[test]
-#[ignore = "GAP-013: bitwise complement is not folded"]
 fn constant_unary_bitwise_not() {
     assert_folded_integer("~0", Ok(-1));
     assert_folded_integer("~0U", Ok(i64::from(u32::MAX)));
+    assert_folded_integer("~(unsigned char)255", Ok(-256));
+    assert_folded_integer("~(unsigned short)0", Ok(-1));
+    assert_folded_integer("~4294967295U", Ok(0));
 }

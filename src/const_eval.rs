@@ -164,6 +164,16 @@ impl TypedExpr {
                             })?))
                         }
                     }
+                    UnaryOp::LogicalNot => Ok(i64::from(v == 0)),
+                    UnaryOp::BitwiseNot => self.ty.integer_properties().map_or_else(
+                        || {
+                            Err(ConstEvalError {
+                                kind: ConstEvalErrorKind::NotConstant,
+                                span: self.diagnostic_span(),
+                            })
+                        },
+                        |properties| Ok(properties.convert_value(!v)),
+                    ),
                     _ => Err(ConstEvalError {
                         kind: ConstEvalErrorKind::NotConstant,
                         span: self.diagnostic_span(),
