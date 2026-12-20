@@ -7,10 +7,10 @@ use crate::ast::{
 use crate::source::Span;
 use crate::types::{FunctionType, StructField, Type, format_type_list};
 
+use crate::const_eval::ConstEvalErrorKind;
 use crate::typed_ast::{
-    ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
-    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram,
-    TypedStatement,
+    GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl, TypedFunction,
+    TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram, TypedStatement,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

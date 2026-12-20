@@ -8,14 +8,14 @@ use rivet::ast::{
     BinaryOp, Expr, ExternalDecl, FunctionDecl, FunctionDef, GlobalDecl, Initializer,
     IntLiteralBase, IntLiteralSuffix, MemberAccessKind, Program, Statement, UnaryOp,
 };
+use rivet::const_eval::ConstEvalErrorKind;
 use rivet::lexer::lex;
 use rivet::parser::parse;
 use rivet::preprocess::preprocess;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
 use rivet::typed_ast::{
-    ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl,
-    TypedInitializer, TypedStatement,
+    GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl, TypedInitializer, TypedStatement,
 };
 use rivet::types::{FunctionType, Type};
 
