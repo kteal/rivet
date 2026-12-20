@@ -917,7 +917,7 @@ fn generates_zero_initialized_int_global_array() {
 
     assert!(asm.contains(".globl nums\n"));
     assert!(asm.contains("nums:\n"));
-    assert_eq!(asm.matches("  .word 0\n").count(), 3);
+    assert!(asm.contains("nums:\n      .zero 12\n"));
 }
 
 #[test]
@@ -939,7 +939,21 @@ fn generates_partially_initialized_int_global_array() {
 
     let asm = generate_raw_with_codegen(&program);
 
-    assert!(asm.contains("nums:\n      .word 1\n      .word 2\n      .word 0\n"));
+    assert!(asm.contains("nums:\n      .word 1\n      .word 2\n      .zero 4\n"));
+}
+
+#[test]
+fn zero_fill_includes_struct_padding() {
+    let asm = generate_source(
+        "struct S { int x; char tag; }; struct S a[2]; int main(void) { return 0; }",
+    );
+    assert!(asm.contains("a:\n      .zero 16\n"), "{asm}");
+}
+
+#[test]
+fn fully_initialized_global_array_omits_zero_fill() {
+    let asm = generate_source("int a[2] = {1, 2}; int main(void) { return 0; }");
+    assert!(!asm.contains(".zero"), "{asm}");
 }
 
 #[test]

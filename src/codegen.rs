@@ -276,8 +276,9 @@ impl Codegen {
             self.emit_global_scalar_value(element, *value);
         }
 
-        for _ in values.len()..len {
-            self.emit_global_scalar_value(element, 0);
+        let zero_padding = (len - values.len()) * element.size();
+        if zero_padding > 0 {
+            self.emit_line(format_args!("  .zero {zero_padding}"));
         }
     }
 

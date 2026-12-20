@@ -2192,7 +2192,6 @@ fn qemu_short_array_stores_preserve_neighbors_and_assignment_value() {
 }
 
 #[test]
-#[ignore = "GAP-011: global array zero-fill treats struct elements as scalars"]
 fn qemu_global_struct_array_is_zero_initialized() {
     run_qemu_case(
         "global-struct-array-zero-fill",
