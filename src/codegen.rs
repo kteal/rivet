@@ -251,14 +251,14 @@ impl Codegen {
     }
 
     fn emit_global_scalar_value(&mut self, ty: &Type, value: i64) {
-        match ty {
-            Type::Int | Type::UnsignedInt | Type::Enum { .. } => {
-                self.emit_line(format_args!("  .word {value}"));
-            }
-            Type::Char | Type::UnsignedChar => {
-                self.emit_line(format_args!("  .byte {value}"));
-            }
-            _ => unimplemented!("global scalar codegen for {:?}", ty),
+        let value = ty
+            .integer_properties()
+            .map_or(value, |properties| properties.convert_value(value));
+
+        match ty.size() {
+            1 => self.emit_line(format_args!("  .byte {value}")),
+            4 => self.emit_line(format_args!("  .word {value}")),
+            _ => unreachable!("unsupported scalar size"),
         }
     }
 
@@ -290,9 +290,9 @@ impl Codegen {
         self.emit_line(format_args!("{}:", global.name));
 
         match &global.ty {
-            Type::Int | Type::UnsignedInt | Type::Char | Type::UnsignedChar | Type::Enum { .. } => {
+            ty if ty.is_scalar() => {
                 let value = global_init_int_value(global.init.as_ref());
-                self.emit_global_scalar_value(&global.ty, value);
+                self.emit_global_scalar_value(ty, value);
             }
             Type::Array { element, len } => {
                 self.emit_global_array(element, *len, global.init.as_ref());

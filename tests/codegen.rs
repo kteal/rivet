@@ -2795,3 +2795,15 @@ fn leaves_char_pointer_increment_unscaled() {
         "    addi a0, s0, -12\n    mv t0, a0\n    lw a0, 0(a0)\n    addi a0, a0, 1\n    sw a0, 0(t0)\n"
     ));
 }
+
+#[test]
+fn global_byte_initializers_are_converted_before_emission() {
+    let asm = generate_source(
+        "unsigned char x = 257; signed char a[2] = {255, 128}; int main(void) { return x; }",
+    );
+    let bytes: Vec<_> = asm
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(".byte "))
+        .collect();
+    assert_eq!(bytes, ["1", "-1", "-128"]);
+}

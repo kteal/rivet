@@ -2059,7 +2059,6 @@ fn qemu_conditional_struct_pointer_selects_writable_member() {
 }
 
 #[test]
-#[ignore = "global emission does not handle signed char"]
 fn qemu_global_signed_char_initializer() {
     run_qemu_case(
         "global-signed-char",
@@ -2069,7 +2068,6 @@ fn qemu_global_signed_char_initializer() {
 }
 
 #[test]
-#[ignore = "global emission does not handle long"]
 fn qemu_global_long_initializer() {
     run_qemu_case(
         "global-long",
@@ -2079,7 +2077,6 @@ fn qemu_global_long_initializer() {
 }
 
 #[test]
-#[ignore = "global emission does not handle null pointers"]
 fn qemu_global_null_pointer_initializer() {
     run_qemu_case(
         "global-null-pointer",
@@ -2089,7 +2086,6 @@ fn qemu_global_null_pointer_initializer() {
 }
 
 #[test]
-#[ignore = "global array emission does not handle unsigned long elements"]
 fn qemu_global_unsigned_long_array_initializer() {
     run_qemu_case(
         "global-unsigned-long-array",
