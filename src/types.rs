@@ -376,4 +376,17 @@ impl IntegerProperties {
             rank,
         }
     }
+
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_sign_loss)]
+    pub fn convert_value(self, value: i64) -> i64 {
+        match (self.width, self.signed) {
+            (8, false) => i64::from(value as u8),
+            (8, true) => i64::from(value as i8),
+            (32, false) => i64::from(value as u32),
+            (32, true) => i64::from(value as i32),
+            _ => unreachable!("other integer widths not supported"),
+        }
+    }
 }

@@ -111,3 +111,19 @@ fn rv32_usual_arithmetic_conversions_are_symmetric() {
         }
     }
 }
+
+#[test]
+fn integer_conversion_uses_destination_width_and_signedness() {
+    for (ty, input, expected) in [
+        (Type::SignedChar, 255, -1),
+        (Type::UnsignedChar, 257, 1),
+        (Type::Char, -1, 255),
+        (Type::Int, 255, 255),
+        (Type::UnsignedInt, 257, 257),
+        (Type::Long, i64::from(u32::MAX), -1),
+        (Type::UnsignedLong, -1, i64::from(u32::MAX)),
+    ] {
+        let properties = ty.integer_properties().unwrap();
+        assert_eq!(properties.convert_value(input), expected, "{ty:?} {input}");
+    }
+}

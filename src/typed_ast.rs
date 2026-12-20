@@ -280,6 +280,25 @@ impl TypedExpr {
                     }),
                 }
             }
+            TypedExprKind::Cast {
+                target_ty, expr, ..
+            } => {
+                if !expr.ty.is_integer() {
+                    return Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::NotConstant,
+                        span: self.diagnostic_span(),
+                    });
+                }
+
+                if let Some(properties) = target_ty.integer_properties() {
+                    Ok(properties.convert_value(expr.eval_integer_constant_expr()?))
+                } else {
+                    Err(ConstEvalError {
+                        kind: ConstEvalErrorKind::NotConstant,
+                        span: self.diagnostic_span(),
+                    })
+                }
+            }
             _ => Err(ConstEvalError {
                 kind: ConstEvalErrorKind::NotConstant,
                 span: self.diagnostic_span(),

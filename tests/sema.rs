@@ -5933,3 +5933,41 @@ fn rejects_conditional_struct_result_even_without_member_access() {
         "struct-valued conditional expressions are not yet supported"
     );
 }
+
+#[test]
+fn constant_cast_uses_rv32_destination_width_and_signedness() {
+    for (source, expected) in [
+        ("(unsigned char)257", 1),
+        ("(unsigned char)-1", 255),
+        ("(char)255", 255),
+        ("(signed char)255", -1),
+        ("(unsigned int)-1", i64::from(u32::MAX)),
+        ("(int)4294967295U", -1),
+        ("(unsigned long)-1", i64::from(u32::MAX)),
+        ("(long)4294967295U", -1),
+        ("(unsigned int)(signed char)255", i64::from(u32::MAX)),
+    ] {
+        assert_folded_integer(source, Ok(expected));
+    }
+}
+
+#[test]
+fn constant_cast_in_enum_uses_converted_value() {
+    let program = check_source("enum { A = (unsigned char)257 }; int main(void) { return A; }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(expr.eval_integer_constant_expr(), Ok(1));
+}
+
+#[test]
+fn constant_cast_preserves_operand_error_span() {
+    let source = "enum { A = (int)(1 / 0) }; int main(void) { return A; }";
+    let err = check_source_err(source);
+    let slash = source.find('/').unwrap();
+    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.span, span_from(slash, slash + 1));
+}
+
+#[test]
+fn constant_cast_does_not_fold_through_pointers() {
+    assert_folded_integer("(int)(int *)0", Err(ConstEvalErrorKind::NotConstant));
+}
