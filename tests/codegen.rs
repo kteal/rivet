@@ -3,7 +3,7 @@ mod common;
 use common::{call_expr, param, param_with_span, program_with_functions, return_stmt, span};
 use rivet::ast::{
     BinaryOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
-    IntLiteralSuffix, Program, Statement, Type, UnaryOp,
+    IntLiteralSuffix, Program, Statement, UnaryOp,
 };
 use rivet::codegen::{CodegenTarget, generate};
 use rivet::lexer::lex;
@@ -11,6 +11,7 @@ use rivet::parser::parse;
 use rivet::preprocess::preprocess;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
+use rivet::types::Type;
 
 fn generate_checked(program: &Program) -> String {
     let typed_program = check(program).expect("semantic check should succeed");

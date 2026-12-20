@@ -1,8 +1,9 @@
-use crate::ast::{BinaryOp, Linkage, MemberAccessKind, Type, UnaryOp};
+use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
 use crate::typed_ast::{
     GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl, TypedFunction,
     TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
 };
+use crate::types::{IntegerProperties, Type};
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 
@@ -332,29 +333,29 @@ impl Codegen {
         }
     }
 
-    fn emit_narrow_to_type(&mut self, ty: &Type) {
-        match ty {
-            Type::Int
-            | Type::UnsignedInt
-            | Type::Pointer(_)
-            | Type::Long
-            | Type::UnsignedLong
-            | Type::Enum { .. } => {
-                #[allow(clippy::no_effect)]
-                ();
+    fn emit_integer_conversion(&mut self, properties: IntegerProperties) {
+        match (properties.width, properties.signed) {
+            (8, false) => self.emit_line(format_args!("andi a0, a0, 255")),
+            (8, true) => {
+                self.emit_line(format_args!("slli a0, a0, 24"));
+                self.emit_line(format_args!("srai a0, a0, 24"));
             }
-            Type::Char | Type::UnsignedChar | Type::SignedChar => {
-                self.emit_line(format_args!("andi a0, a0, 255"));
-            }
-            Type::Array { .. } => unreachable!("array rvalues should have decayed before codegen"),
-            Type::Function(_) => unreachable!("function values should have decayed before codegen"),
-            Type::IncompleteArray { .. } => {
-                unreachable!("incomplete arrays should have been handled before codegen")
-            }
-            Type::Void | Type::Struct { .. } | Type::StructTag { .. } => {
-                unreachable!("{ty} types should be rejected before codegen")
-            }
+            (32, _) => (),
+            _ => unreachable!("unsupported integer width"),
         }
+    }
+
+    fn emit_convert_to_type(&mut self, ty: &Type) {
+        if let Some(properties) = ty.integer_properties() {
+            self.emit_integer_conversion(properties);
+            return;
+        }
+
+        if ty.is_pointer() {
+            return;
+        }
+
+        unreachable!("{ty} types should be rejected before codegen")
     }
 
     fn emit_store_local(&mut self, local: &FrameSlot) {
@@ -493,7 +494,7 @@ impl Codegen {
     fn emit_store_to_base_offset(&mut self, ty: &Type, base: &str, offset: i32) {
         match ty {
             Type::Char | Type::UnsignedChar | Type::SignedChar => {
-                self.emit_narrow_to_type(ty);
+                self.emit_convert_to_type(ty);
                 self.emit_line(format_args!("sb a0, {offset}({base})"));
             }
             Type::Int
@@ -835,21 +836,6 @@ impl Codegen {
         }
     }
 
-    fn emit_cast_to(&mut self, target_ty: &Type) {
-        match target_ty {
-            Type::Char | Type::SignedChar => {
-                // Shifting left 24 bits, then right 24 bits sign-extends low byte
-                self.emit_line(format_args!("slli a0, a0, 24"));
-                self.emit_line(format_args!("srai a0, a0, 24"));
-            }
-            Type::UnsignedChar => {
-                // Zeros out top 3 bytes
-                self.emit_line(format_args!("andi a0, a0, 255"));
-            }
-            _ => (),
-        }
-    }
-
     fn emit_call_target(&mut self, callee: &TypedExpr) {
         match &callee.kind {
             TypedExprKind::Unary {
@@ -937,7 +923,7 @@ impl Codegen {
                 target_ty, expr, ..
             } => {
                 self.emit_expr(expr);
-                self.emit_cast_to(target_ty);
+                self.emit_convert_to_type(target_ty);
             }
             TypedExprKind::FunctionDesignator { name, .. } => {
                 self.emit_line(format_args!("la a0, {name}"));
@@ -1167,7 +1153,7 @@ impl Codegen {
                         .current_function_return_type
                         .clone()
                         .expect("codegen should have a function return type");
-                    self.emit_narrow_to_type(&return_type);
+                    self.emit_convert_to_type(&return_type);
                 }
                 let return_label = self
                     .return_label

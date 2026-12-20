@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDef, FunctionType, GlobalDecl, Initializer,
-    IntLiteralBase, IntLiteralSuffix, Linkage, MemberAccessKind, Program, Statement, StructField,
-    Type, UnaryOp, format_type_list,
+    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
+    IntLiteralSuffix, Linkage, MemberAccessKind, Program, Statement, UnaryOp,
 };
 use crate::source::Span;
+use crate::types::{FunctionType, StructField, Type, format_type_list};
 
 use crate::typed_ast::{
     ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,

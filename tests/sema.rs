@@ -6,7 +6,7 @@ use common::{
 };
 use rivet::ast::{
     BinaryOp, Expr, ExternalDecl, FunctionDecl, FunctionDef, GlobalDecl, Initializer,
-    IntLiteralBase, IntLiteralSuffix, MemberAccessKind, Program, Statement, Type, UnaryOp,
+    IntLiteralBase, IntLiteralSuffix, MemberAccessKind, Program, Statement, UnaryOp,
 };
 use rivet::lexer::lex;
 use rivet::parser::parse;
@@ -17,9 +17,9 @@ use rivet::typed_ast::{
     ConstEvalErrorKind, GlobalId, LocalId, ObjectId, TypedExprKind, TypedExternalDecl,
     TypedInitializer, TypedStatement,
 };
+use rivet::types::{FunctionType, Type};
 
 use crate::common::param_decl;
-use rivet::ast::FunctionType;
 
 fn main_program(body: Vec<Statement>) -> Program {
     program_with_functions(vec![FunctionDef {

@@ -2,13 +2,14 @@ mod common;
 
 use common::{first_function, functions};
 use rivet::ast::{
-    BinaryOp, Expr, ExternalDecl, FunctionType, Initializer, IntLiteralBase, IntLiteralSuffix,
-    LocalDecl, MemberAccessKind, Statement, Type, UnaryOp,
+    BinaryOp, Expr, ExternalDecl, Initializer, IntLiteralBase, IntLiteralSuffix, LocalDecl,
+    MemberAccessKind, Statement, UnaryOp,
 };
 use rivet::lexer::lex;
 use rivet::parser::parse;
 use rivet::preprocess::preprocess;
 use rivet::source::DUMMY_FILE_ID;
+use rivet::types::{FunctionType, Type};
 
 fn parse_source(source: &str) -> rivet::ast::Program {
     let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");

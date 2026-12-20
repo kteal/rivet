@@ -6,3 +6,4 @@ pub mod preprocess;
 pub mod sema;
 pub mod source;
 pub mod typed_ast;
+pub mod types;

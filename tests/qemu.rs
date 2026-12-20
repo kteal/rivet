@@ -2057,3 +2057,88 @@ fn qemu_conditional_struct_pointer_selects_writable_member() {
         42,
     );
 }
+
+#[test]
+#[ignore = "global emission does not handle signed char"]
+fn qemu_global_signed_char_initializer() {
+    run_qemu_case(
+        "global-signed-char",
+        "signed char x = -1; int main(void) { return x == -1; }",
+        1,
+    );
+}
+
+#[test]
+#[ignore = "global emission does not handle long"]
+fn qemu_global_long_initializer() {
+    run_qemu_case(
+        "global-long",
+        "long x = 42; int main(void) { return x; }",
+        42,
+    );
+}
+
+#[test]
+#[ignore = "global emission does not handle null pointers"]
+fn qemu_global_null_pointer_initializer() {
+    run_qemu_case(
+        "global-null-pointer",
+        "int *x = 0; int main(void) { return x == 0; }",
+        1,
+    );
+}
+
+#[test]
+#[ignore = "global array emission does not handle unsigned long elements"]
+fn qemu_global_unsigned_long_array_initializer() {
+    run_qemu_case(
+        "global-unsigned-long-array",
+        "unsigned long a[2] = {42}; int main(void) { return a[0] + a[1]; }",
+        42,
+    );
+}
+
+#[test]
+fn qemu_char_conversion_signed_return() {
+    run_qemu_case(
+        "signed-char-return",
+        "signed char f(void) { return -1; } int main(void) { return f() < 0; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_char_conversion_signed_assignment_value() {
+    run_qemu_case(
+        "signed-char-assignment-value",
+        "int main(void) { signed char c; return (c = -1) < 0; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_char_conversion_plain_cast_matches_load() {
+    run_qemu_case(
+        "plain-char-cast-and-load",
+        "int main(void) { char c = 255; return (char)255 == c && c == 255; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_char_conversion_unsigned_cast_clears_upper_bits() {
+    run_qemu_case(
+        "unsigned-char-clears-upper-bits",
+        "int main(void) { int x = -85; return (unsigned char)x == 171; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_pointer_cast_preserves_address_through_void_pointer() {
+    run_qemu_case(
+        "cast-through-void-pointer",
+        "int main(void) { int x = 42; return *(int *)(void *)&x; }",
+        42,
+    );
+}

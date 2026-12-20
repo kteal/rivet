@@ -2,11 +2,11 @@
 
 use rivet::ast::{
     Expr, ExternalDecl, FunctionDef, Initializer, LocalDecl, Param, ParamDecl, Program, Statement,
-    Type,
 };
 use rivet::source::{DUMMY_FILE_ID, Span};
 
 use rivet::typed_ast::{TypedExternalDecl, TypedFunction, TypedProgram};
+use rivet::types::Type;
 
 pub const fn span() -> Span {
     Span {

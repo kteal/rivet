@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDecl, FunctionDef, FunctionType, GlobalDecl,
-    Initializer, IntLiteralBase, IntLiteralSuffix, Linkage, LocalDecl, MemberAccessKind, Param,
-    ParamDecl, Program, Statement, StructField, Type, Typedef, UnaryOp,
+    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDecl, FunctionDef, GlobalDecl, Initializer,
+    IntLiteralBase, IntLiteralSuffix, Linkage, LocalDecl, MemberAccessKind, Param, ParamDecl,
+    Program, Statement, Typedef, UnaryOp,
 };
 use crate::lexer::{Token, TokenKind};
 use crate::source::Span;
+use crate::types::{FunctionType, StructField, Type};
 
 const MULTIPLICATIVE_OPS: &[(TokenKind, BinaryOp)] = &[
     (TokenKind::Star, BinaryOp::Multiply),

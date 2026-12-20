@@ -1,5 +1,6 @@
-use crate::ast::{BinaryOp, Linkage, MemberAccessKind, Type, UnaryOp};
+use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
 use crate::source::Span;
+use crate::types::Type;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedProgram {
