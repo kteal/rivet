@@ -249,7 +249,7 @@ impl Codegen {
         self.emit(format_args!("{label}:\n"));
     }
 
-    fn emit_global_scalar_value(&mut self, ty: &Type, value: u64) {
+    fn emit_global_scalar_value(&mut self, ty: &Type, value: i64) {
         match ty {
             Type::Int | Type::UnsignedInt | Type::Enum { .. } => {
                 self.emit_line(format_args!("  .word {value}"));
@@ -272,9 +272,9 @@ impl Codegen {
 
         for expr in &values {
             let value = expr
-                .eval_int_constant_expr()
+                .eval_integer_constant_expr()
                 .expect("global array initializer should be integer constant");
-            self.emit_global_scalar_value(element, value.try_into().unwrap());
+            self.emit_global_scalar_value(element, value);
         }
 
         for _ in values.len()..len {
@@ -1377,14 +1377,12 @@ pub fn generate(program: &TypedProgram, target: CodegenTarget) -> String {
     codegen.emit_program(program)
 }
 
-fn global_init_int_value(init: Option<&TypedInitializer>) -> u64 {
+fn global_init_int_value(init: Option<&TypedInitializer>) -> i64 {
     match init {
         None => 0,
         Some(TypedInitializer::Expr(expr)) => expr
-            .eval_int_constant_expr()
-            .expect("global initializer should be integer constant")
-            .try_into()
-            .unwrap(),
+            .eval_integer_constant_expr()
+            .expect("global initializer should be integer constant"),
         Some(TypedInitializer::List(_)) => {
             unreachable!("scalar global initializer cannot be list after sema")
         }

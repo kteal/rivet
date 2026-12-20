@@ -1996,3 +1996,64 @@ fn qemu_conditional_selects_pointer_before_dereference() {
         42,
     );
 }
+
+#[test]
+fn qemu_negative_enumerator_initializes_global_scalar() {
+    run_qemu_case(
+        "negative-global",
+        "enum E { A = -1 }; int x = A; int main(void) { return x == -1; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_negative_enumerator_initializes_global_array_element() {
+    run_qemu_case(
+        "negative-global-element",
+        "enum E { A = -1 }; int a[1] = {A}; int main(void) { return a[0] == -1; }",
+        1,
+    );
+}
+
+#[test]
+#[ignore = "enable when struct-valued conditional expressions are supported"]
+fn qemu_reads_member_of_conditional_struct() {
+    run_qemu_case(
+        "conditional-struct",
+        "struct S { int x; };
+        int main(void) {
+            struct S a;
+            struct S b;
+            a.x = 7;
+            b.x = 42;
+            return (0 ? a : b).x;
+        }",
+        42,
+    );
+}
+
+#[test]
+fn qemu_global_conditional_skips_invalid_unselected_branch() {
+    run_qemu_case(
+        "conditional-global",
+        "int x = 1 ? 42 : 1 / 0; int main(void) { return x; }",
+        42,
+    );
+}
+
+#[test]
+fn qemu_conditional_struct_pointer_selects_writable_member() {
+    run_qemu_case(
+        "conditional-struct-pointer",
+        "struct S { int x; };
+        int main(void) {
+            struct S a;
+            struct S b;
+            a.x = 7;
+            b.x = 1;
+            (0 ? &a : &b)->x = 42;
+            return b.x;
+        }",
+        42,
+    );
+}

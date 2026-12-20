@@ -315,16 +315,20 @@ impl Checker {
 
     fn eval_integer_constant_expr(&self, expr: &Expr) -> Result<i64, SemanticError> {
         let typed_expr = self.check_expr(expr)?;
-        if !typed_expr.ty.is_integer() {
+        Self::eval_typed_integer_constant_expr(&typed_expr)
+    }
+
+    fn eval_typed_integer_constant_expr(expr: &TypedExpr) -> Result<i64, SemanticError> {
+        if !expr.ty.is_integer() {
             return Err(SemanticError {
                 message: format!(
                     "expected integer constant expression, found type '{}'",
-                    typed_expr.ty
+                    expr.ty
                 ),
-                span: typed_expr.diagnostic_span(),
+                span: expr.diagnostic_span(),
             });
         }
-        typed_expr.eval_int_constant_expr().map_err(|e| {
+        expr.eval_integer_constant_expr().map_err(|e| {
             let message = match e.kind {
                 ConstEvalErrorKind::DivisionByZero => {
                     "division by zero in integer constant expression".to_string()
@@ -1431,15 +1435,22 @@ impl Checker {
             });
         };
 
-        Ok(TypedExpr {
-            kind: TypedExprKind::Conditional {
-                condition: Box::new(typed_cond),
-                true_expr: Box::new(typed_true_expr),
-                false_expr: Box::new(typed_false_expr),
+        if matches!(result_type, Type::Struct { .. } | Type::StructTag { .. }) {
+            Err(SemanticError {
+                message: "struct-valued conditional expressions are not yet supported".to_string(),
                 span,
-            },
-            ty: result_type,
-        })
+            })
+        } else {
+            Ok(TypedExpr {
+                kind: TypedExprKind::Conditional {
+                    condition: Box::new(typed_cond),
+                    true_expr: Box::new(typed_true_expr),
+                    false_expr: Box::new(typed_false_expr),
+                    span,
+                },
+                ty: result_type,
+            })
+        }
     }
 
     #[allow(clippy::too_many_lines)]
@@ -2159,6 +2170,17 @@ impl Checker {
             .as_ref()
             .map(|init| self.check_initializer(&global_symbol.ty, global.name_span, init))
             .transpose()?;
+        match &typed_init {
+            Some(TypedInitializer::Expr(expr)) => {
+                Self::eval_typed_integer_constant_expr(expr)?;
+            }
+            Some(TypedInitializer::List(exprs)) => {
+                for expr in exprs {
+                    Self::eval_typed_integer_constant_expr(expr)?;
+                }
+            }
+            None => (),
+        }
         Ok(TypedGlobalDecl {
             id: global_symbol.id,
             ty: global_symbol.ty,

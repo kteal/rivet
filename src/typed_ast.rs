@@ -138,7 +138,7 @@ impl TypedExpr {
 
     #[must_use]
     pub fn is_null_pointer_constant(&self) -> bool {
-        self.ty.is_integer() && self.eval_int_constant_expr() == Ok(0)
+        self.ty.is_integer() && self.eval_integer_constant_expr() == Ok(0)
     }
 
     fn eval_binary_constant_expr(
@@ -148,14 +148,14 @@ impl TypedExpr {
         right: &Self,
         operand_ty: &Type,
     ) -> Result<i64, ConstEvalError> {
-        let l = left.eval_int_constant_expr()?;
+        let l = left.eval_integer_constant_expr()?;
         if matches!(op, BinaryOp::LogicalAnd) && l == 0 {
             return Ok(0);
         }
         if matches!(op, BinaryOp::LogicalOr) && l != 0 {
             return Ok(1);
         }
-        let r = right.eval_int_constant_expr()?;
+        let r = right.eval_integer_constant_expr()?;
         macro_rules! binop {
                             ($convert:ident, $op:ident) => {
                                 Ok(i64::from(($convert(l)).$op($convert(r))))
@@ -230,7 +230,7 @@ impl TypedExpr {
     /// Returns a [`ConstEvalError`] at the failing subexpression if it cannot
     /// be evaluated as a constant, overflows, uses an invalid shift, or divides
     /// or takes a remainder by zero.
-    pub fn eval_int_constant_expr(&self) -> Result<i64, ConstEvalError> {
+    pub fn eval_integer_constant_expr(&self) -> Result<i64, ConstEvalError> {
         match &self.kind {
             TypedExprKind::IntLiteral { value, .. } => Ok((*value).cast_signed()),
             TypedExprKind::Binary {
@@ -246,14 +246,20 @@ impl TypedExpr {
                 false_expr,
                 ..
             } => {
-                if condition.eval_int_constant_expr()? != 0 {
-                    true_expr.eval_int_constant_expr()
+                let result = if condition.eval_integer_constant_expr()? != 0 {
+                    true_expr.eval_integer_constant_expr()?
                 } else {
-                    false_expr.eval_int_constant_expr()
+                    false_expr.eval_integer_constant_expr()?
+                };
+
+                if self.ty.is_unsigned_integer() {
+                    Ok(i64::from(as_u32(result)))
+                } else {
+                    Ok(i64::from(as_i32(result)))
                 }
             }
             TypedExprKind::Unary { op, expr, .. } => {
-                let v = expr.eval_int_constant_expr()?;
+                let v = expr.eval_integer_constant_expr()?;
                 match op {
                     UnaryOp::Negate => {
                         if self.ty.is_unsigned_integer() {

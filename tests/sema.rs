@@ -5680,7 +5680,7 @@ fn signed_product_overflow_does_not_fold_to_zero() {
     let program = check_source("int main() { return 65536 * 65536; }");
     let expr = typed_return_expr(&first_typed_function(&program).body[0]);
     assert_eq!(
-        expr.eval_int_constant_expr().unwrap_err().kind,
+        expr.eval_integer_constant_expr().unwrap_err().kind,
         ConstEvalErrorKind::Overflow
     );
 }
@@ -5714,7 +5714,7 @@ fn unsigned_constant_subtraction_wraps_at_32_bits() {
 fn unsigned_negation_wraps_at_32_bits() {
     let program = check_source("int main() { return -1U; }");
     let expr = typed_return_expr(&first_typed_function(&program).body[0]);
-    assert_eq!(expr.eval_int_constant_expr(), Ok(i64::from(u32::MAX)));
+    assert_eq!(expr.eval_integer_constant_expr(), Ok(i64::from(u32::MAX)));
 }
 
 #[test]
@@ -5722,7 +5722,7 @@ fn signed_negation_rejects_minimum_int_overflow() {
     let program = check_source("int main() { return -(0 - 2147483647 - 1); }");
     let expr = typed_return_expr(&first_typed_function(&program).body[0]);
     assert_eq!(
-        expr.eval_int_constant_expr().unwrap_err().kind,
+        expr.eval_integer_constant_expr().unwrap_err().kind,
         ConstEvalErrorKind::Overflow
     );
 }
@@ -5731,7 +5731,7 @@ fn assert_folded_integer(source: &str, expected: Result<i64, ConstEvalErrorKind>
     let program = check_source(&format!("int main() {{ return {source}; }}"));
     let expr = typed_return_expr(&first_typed_function(&program).body[0]);
     assert_eq!(
-        expr.eval_int_constant_expr().map_err(|err| err.kind),
+        expr.eval_integer_constant_expr().map_err(|err| err.kind),
         expected,
         "{source}"
     );
@@ -5835,4 +5835,101 @@ fn signed_left_shift_rejects_unrepresentable_results() {
 #[test]
 fn signed_left_shift_rejects_negative_left_operand() {
     assert_folded_integer("-1 << 1", Err(ConstEvalErrorKind::InvalidShift));
+}
+
+#[test]
+fn conditional_constant_converts_selected_operand_to_common_type() {
+    for source in ["1 ? -1 : 0U", "0 ? 0U : -1"] {
+        assert_folded_integer(source, Ok(i64::from(u32::MAX)));
+    }
+}
+
+#[test]
+fn conditional_constant_checks_enum_range_after_conversion() {
+    let err = check_source_err("enum E { A = 1 ? -1 : 0U }; int main(void) { return 0; }");
+    assert_eq!(err.message, "enum constant 'A' is outside range of int");
+}
+
+#[test]
+fn global_conditional_reports_division_by_zero_in_selected_branch() {
+    let source = "int x = 0 ? 42 : 1 / 0; int main(void) { return x; }";
+    let err = check_source_err(source);
+    let slash = source.find('/').unwrap();
+    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.span, span_from(slash, slash + 1));
+}
+
+#[test]
+fn global_array_reports_division_by_zero_in_later_element() {
+    let source = "int a[2] = {7, 0 ? 42 : 1 / 0}; int main(void) { return a[1]; }";
+    let err = check_source_err(source);
+    let slash = source.find('/').unwrap();
+    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.span, span_from(slash, slash + 1));
+}
+
+#[test]
+fn local_initializers_allow_runtime_calls() {
+    check_source(
+        "int f(void) { return 7; } int main(void) { int x = f(); int a[1] = {f()}; return x + a[0]; }",
+    );
+}
+
+#[test]
+fn rejects_assignment_to_member_of_conditional_struct() {
+    check_source_err(
+        "struct S { int x; };
+         int main(void) {
+             struct S a; struct S b;
+             a.x = 1; b.x = 2;
+             (1 ? a : b).x = 3;
+             return 0;
+         }",
+    );
+}
+
+#[test]
+fn rejects_address_of_member_of_conditional_struct() {
+    check_source_err(
+        "struct S { int x; };
+         int main(void) {
+             struct S a; struct S b;
+             a.x = 1; b.x = 2;
+             int *p = &(1 ? a : b).x;
+             return *p;
+         }",
+    );
+}
+
+#[test]
+fn rejects_conditional_struct_result_at_question_mark() {
+    let source = "struct S { int x; };
+        int main(void) {
+            struct S a; struct S b;
+            a.x = 7; b.x = 42;
+            return (0 ? a : b).x;
+        }";
+    let err = check_source_err(source);
+    let question = source.find('?').unwrap();
+    assert_eq!(
+        err.message,
+        "struct-valued conditional expressions are not yet supported"
+    );
+    assert_eq!(err.span, span_from(question, question + 1));
+}
+
+#[test]
+fn rejects_conditional_struct_result_even_without_member_access() {
+    let source = "typedef struct { int x; } S;
+        int main(void) {
+            S a; S b;
+            a.x = 7; b.x = 42;
+            0 ? a : b;
+            return 0;
+        }";
+    let err = check_source_err(source);
+    assert_eq!(
+        err.message,
+        "struct-valued conditional expressions are not yet supported"
+    );
 }
