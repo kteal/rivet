@@ -1987,17 +1987,7 @@ impl Parser {
         match self.peek_kind() {
             // Variable declaration
             token_kind if self.is_decl_start(token_kind) => self.parse_decl_statement(),
-            // Empty
-            TokenKind::Semicolon => {
-                self.expect(&TokenKind::Semicolon)?;
-                Ok(Statement::Empty)
-            }
-            // Expression-start tokens
-            token_kind if Self::is_expr_start(token_kind) => self.parse_expr_statement(),
-            found => Err(ParseError {
-                message: format!("got unexpected keyword {found:?}"),
-                span: self.peek().span,
-            }),
+            _ => self.parse_expr_statement(),
         }
     }
 
@@ -2072,23 +2062,6 @@ impl Parser {
         })
     }
 
-    const fn is_expr_start(token_kind: &TokenKind) -> bool {
-        matches!(
-            token_kind,
-            TokenKind::Ident(_)
-                | TokenKind::IntLiteral { .. }
-                | TokenKind::CharLiteral(_)
-                | TokenKind::BoolLiteral(_)
-                | TokenKind::LParen
-                | TokenKind::Minus
-                | TokenKind::Bang
-                | TokenKind::Tilde
-                | TokenKind::PlusPlus
-                | TokenKind::MinusMinus
-                | TokenKind::Star
-        )
-    }
-
     fn parse_statement(&mut self) -> Result<Statement, ParseError> {
         match self.peek_kind() {
             // Control flow
@@ -2140,12 +2113,7 @@ impl Parser {
             TokenKind::KwSwitch => self.parse_switch_statement(),
             TokenKind::KwCase => self.parse_case_statement(),
             TokenKind::KwDefault => self.parse_default_statement(),
-            // Expression-start tokens
-            token_kind if Self::is_expr_start(token_kind) => self.parse_expr_statement(),
-            found => Err(ParseError {
-                message: format!("got unexpected keyword {found:?}"),
-                span: self.peek().span,
-            }),
+            _ => self.parse_expr_statement(),
         }
     }
 }

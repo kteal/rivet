@@ -1351,11 +1351,32 @@ fn cast_has_unary_precedence() {
 }
 
 #[test]
-#[ignore = "GAP-014: sizeof cannot start an expression statement yet"]
 fn sizeof_can_start_an_expression_statement() {
     assert!(matches!(
         only_statement("int main(void) { sizeof(int); }"),
         Statement::ExprStatement(Expr::SizeOfType { .. })
+    ));
+}
+
+#[test]
+fn string_literal_can_start_an_expression_statement() {
+    assert!(matches!(
+        only_statement(r#"int main(void) { "abc"; }"#),
+        Statement::ExprStatement(Expr::StringLiteral { bytes, .. }) if bytes == b"abc"
+    ));
+}
+
+#[test]
+fn address_of_can_start_a_for_initializer() {
+    let Statement::For { init, .. } = only_statement("int f(int x) { for (&x; 0;) ; }") else {
+        panic!("expected for statement");
+    };
+    assert!(matches!(
+        init.as_deref(),
+        Some(Statement::ExprStatement(Expr::Unary {
+            op: UnaryOp::AddressOf,
+            ..
+        }))
     ));
 }
 

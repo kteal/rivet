@@ -37,7 +37,7 @@ impl From<ConstEvalError> for SemanticError {
                 "expression is not an integer constant expression".to_string()
             }
         };
-        SemanticError {
+        Self {
             message,
             span: e.span,
         }
