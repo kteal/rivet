@@ -130,7 +130,9 @@ Lexing and preprocessing:
 - [x] angle `#include <file.h>` handling through the reduced test include directory
 - [x] string literal preprocessing tokens for quoted include paths
 - [x] file-aware token spans with `SourceMap` / `FileId`
-- [x] byte-backed string literal tokens with basic escape decoding
+- [x] byte-backed string literal tokens
+- [x] all simple C escape sequences and `\0` in character constants and string literals
+- [ ] general octal and hexadecimal escapes such as `\101` and `\x41`
 - [ ] full macro expansion semantics: hide sets, stringification, token pasting, variadics, and exact whitespace-sensitive function-like macro definition rules
 - [ ] full `#include` behavior: configurable include paths, real system headers, and macro-expanded include names
 

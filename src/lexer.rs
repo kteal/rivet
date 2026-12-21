@@ -296,6 +296,35 @@ impl<'a> Lexer<'a> {
         })
     }
 
+    fn lex_escape_sequence(&mut self) -> Result<u8, LexError> {
+        let start = self.offset;
+        self.advance();
+
+        let Some(escaped) = self.advance() else {
+            return Err(self.error(start, "unterminated escape sequence"));
+        };
+
+        let value = match escaped {
+            'n' => b'\n',
+            't' => b'\t',
+            'r' => b'\r',
+            '0' => b'\0',
+            '\'' => b'\'',
+            '"' => b'"',
+            '\\' => b'\\',
+            'a' => b'\x07',
+            'b' => b'\x08',
+            'v' => b'\x0B',
+            'f' => b'\x0C',
+            '?' => b'?',
+            c => {
+                return Err(self.error(start, &format!("unknown escape sequence '\\{c}'")));
+            }
+        };
+
+        Ok(value)
+    }
+
     fn lex_char_literal(&mut self) -> Result<Token, LexError> {
         let start = self.offset;
         self.advance();
@@ -310,28 +339,7 @@ impl<'a> Lexer<'a> {
         }
 
         let value = if self.peek() == Some('\\') {
-            self.advance();
-
-            let Some(escaped) = self.peek() else {
-                return Err(self.error(start, "unterminated character constant"));
-            };
-
-            let value = match escaped {
-                'n' => '\n' as i32,
-                't' => '\t' as i32,
-                'r' => '\r' as i32,
-                '0' => '\0' as i32,
-                '\'' => '\'' as i32,
-                '"' => '"' as i32,
-                '\\' => '\\' as i32,
-                c => {
-                    self.advance();
-                    return Err(self.error(start, &format!("unknown escape sequence '\\{c}'")));
-                }
-            };
-
-            self.advance();
-            value
+            i32::from(self.lex_escape_sequence()?)
         } else {
             let Some(ch) = self.peek() else {
                 return Err(self.error(start, "unterminated character constant"));
@@ -377,30 +385,7 @@ impl<'a> Lexer<'a> {
                     break;
                 }
                 Some('\\') => {
-                    self.advance();
-
-                    let Some(escaped) = self.peek() else {
-                        return Err(self.error(start, "unterminated string literal"));
-                    };
-
-                    let byte = match escaped {
-                        'n' => b'\n',
-                        't' => b'\t',
-                        'r' => b'\r',
-                        '0' => b'\0',
-                        '\'' => b'\'',
-                        '"' => b'"',
-                        '\\' => b'\\',
-                        c => {
-                            self.advance();
-                            return Err(
-                                self.error(start, &format!("unknown escape sequence '\\{c}'"))
-                            );
-                        }
-                    };
-
-                    self.advance();
-                    bytes.push(byte);
+                    bytes.push(self.lex_escape_sequence()?);
                 }
                 Some('\n') | None => {
                     return Err(self.error(start, "unterminated string literal"));

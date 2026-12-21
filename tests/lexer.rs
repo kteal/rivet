@@ -576,6 +576,39 @@ fn lexes_char_literal_escapes() {
 }
 
 #[test]
+fn simple_escapes_decode_identically_in_character_and_string_literals() {
+    for (escape, byte) in [
+        (r"\a", 7),
+        (r"\b", 8),
+        (r"\f", 12),
+        (r"\v", 11),
+        (r"\?", b'?'),
+    ] {
+        let source = format!(r#"'{escape}' "{escape}""#);
+        let tokens = lex_with_struct(&source).unwrap();
+        assert_eq!(
+            token_kinds(&tokens),
+            vec![
+                TokenKind::CharLiteral(i32::from(byte)),
+                TokenKind::StringLiteral(vec![byte]),
+                TokenKind::Eof,
+            ],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn trailing_backslash_reports_unterminated_escape_sequence() {
+    for source in ["'\\", "\"abc\\"] {
+        let err = lex_with_struct(source).expect_err("lexing should fail");
+        assert_eq!(err.message, "unterminated escape sequence");
+        assert_eq!(err.span.start, source.len() - 1);
+        assert_eq!(err.span.end, source.len());
+    }
+}
+
+#[test]
 fn lexes_char_literal_spans() {
     let tokens = lex_with_struct("'A' '\\n'").expect("lexing should succeed");
 
@@ -689,7 +722,7 @@ fn rejects_unknown_char_literal_escape() {
         err.span,
         Span {
             file_id: DUMMY_FILE_ID,
-            start: 0,
+            start: 1,
             end: 3
         }
     );
@@ -734,7 +767,7 @@ fn rejects_unknown_string_literal_escape() {
         err.span,
         Span {
             file_id: DUMMY_FILE_ID,
-            start: 0,
+            start: 1,
             end: 3
         }
     );
