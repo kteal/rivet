@@ -1152,8 +1152,8 @@ fn generates_zero_stores_for_empty_array_initializer_list() {
 
     let asm = generate_raw_with_codegen(&program);
 
-    assert!(asm.contains("    li a0, 0\n    andi a0, a0, 255\n    sb a0, -10(s0)\n"));
-    assert!(asm.contains("    li a0, 0\n    andi a0, a0, 255\n    sb a0, -9(s0)\n"));
+    assert!(asm.contains("    li a0, 0\n    sb a0, -10(s0)\n"));
+    assert!(asm.contains("    li a0, 0\n    sb a0, -9(s0)\n"));
     assert!(asm.contains("    li a0, 0\n    sw a0, -20(s0)\n"));
     assert!(asm.contains("    li a0, 0\n    sw a0, -16(s0)\n"));
 }
@@ -1260,7 +1260,7 @@ fn narrows_char_assignment_through_address() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -9\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    andi a0, a0, 255\n    sb a0, 0(t0)\n"
+        "    addi a0, s0, -9\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sb a0, 0(t0)\n"
     ));
 }
 
@@ -2600,7 +2600,7 @@ fn stores_through_char_pointer_dereference_with_byte_store() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    andi a0, a0, 255\n    sb a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sb a0, 0(t0)\n"
     ));
 }
 

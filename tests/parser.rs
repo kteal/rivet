@@ -1351,6 +1351,15 @@ fn cast_has_unary_precedence() {
 }
 
 #[test]
+#[ignore = "GAP-014: sizeof cannot start an expression statement yet"]
+fn sizeof_can_start_an_expression_statement() {
+    assert!(matches!(
+        only_statement("int main(void) { sizeof(int); }"),
+        Statement::ExprStatement(Expr::SizeOfType { .. })
+    ));
+}
+
+#[test]
 fn parses_sizeof_type_and_expression_forms() {
     let type_expr = only_return_expr("int main() { return sizeof(int); }");
     let Expr::SizeOfType { ty, .. } = type_expr else {

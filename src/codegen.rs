@@ -148,7 +148,6 @@ struct Codegen {
     continue_stack: Vec<ContinueLabel>,
     break_stack: Vec<BreakLabel>,
     switch_stack: Vec<SwitchPlan>,
-    current_function_return_type: Option<Type>,
     globals: HashMap<GlobalId, GlobalSlot>,
     strings: Vec<StringData>,
     #[allow(dead_code)]
@@ -165,7 +164,6 @@ impl Codegen {
             continue_stack: vec![],
             break_stack: vec![],
             switch_stack: vec![],
-            current_function_return_type: None,
             globals: HashMap::new(),
             strings: vec![],
             target,
@@ -467,7 +465,6 @@ impl Codegen {
     }
 
     fn emit_store_to_base_offset(&mut self, ty: &Type, base: &str, offset: i32) {
-        self.emit_convert_to_type(ty);
         self.emit_line(format_args!(
             "{} a0, {offset}({base})",
             store_instruction(ty)
@@ -665,6 +662,7 @@ impl Codegen {
             self.emit_binary_op(op, operand_ty);
         }
         self.pop_t0();
+        self.emit_convert_to_type(&target.ty);
         self.emit_store_to_addr(&target.ty);
     }
 
@@ -684,6 +682,7 @@ impl Codegen {
         }
 
         self.emit_line(format_args!("addi a0, a0, {accumulator}"));
+        self.emit_convert_to_type(&expr.ty);
         self.emit_store_to_addr(&expr.ty);
 
         if postfix {
@@ -1002,11 +1001,6 @@ impl Codegen {
             TypedStatement::Return(expr) => {
                 if let Some(expr) = expr {
                     self.emit_expr(expr);
-                    let return_type = self
-                        .current_function_return_type
-                        .clone()
-                        .expect("codegen should have a function return type");
-                    self.emit_convert_to_type(&return_type);
                 }
                 let return_label = self
                     .return_label
@@ -1154,11 +1148,9 @@ impl Codegen {
             self.emit_store_param(i, &slot);
         }
 
-        self.current_function_return_type = Some(function.return_type.clone());
         for statement in &function.body {
             self.emit_statement(statement);
         }
-        self.current_function_return_type = None;
         self.emit_epilogue();
     }
 

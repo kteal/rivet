@@ -7,7 +7,7 @@ use crate::ast::{
 use crate::source::Span;
 use crate::types::{FunctionType, StructField, Type, format_type_list};
 
-use crate::const_eval::ConstEvalErrorKind;
+use crate::const_eval::{ConstEvalError, ConstEvalErrorKind};
 use crate::typed_ast::{
     GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
     TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram,
@@ -18,6 +18,30 @@ use crate::typed_ast::{
 pub struct SemanticError {
     pub message: String,
     pub span: Span,
+}
+
+impl From<ConstEvalError> for SemanticError {
+    fn from(e: ConstEvalError) -> Self {
+        let message = match e.kind {
+            ConstEvalErrorKind::DivisionByZero => {
+                "division by zero in integer constant expression".to_string()
+            }
+            ConstEvalErrorKind::RemainderByZero => {
+                "remainder by zero in integer constant expression".to_string()
+            }
+            ConstEvalErrorKind::InvalidShift => {
+                "invalid shift in integer constant expression".to_string()
+            }
+            ConstEvalErrorKind::Overflow => "integer overflow in constant expression".to_string(),
+            ConstEvalErrorKind::NotConstant => {
+                "expression is not an integer constant expression".to_string()
+            }
+        };
+        SemanticError {
+            message,
+            span: e.span,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,29 +353,7 @@ impl Checker {
                 span: expr.diagnostic_span(),
             });
         }
-        expr.eval_integer_constant_expr().map_err(|e| {
-            let message = match e.kind {
-                ConstEvalErrorKind::DivisionByZero => {
-                    "division by zero in integer constant expression".to_string()
-                }
-                ConstEvalErrorKind::RemainderByZero => {
-                    "remainder by zero in integer constant expression".to_string()
-                }
-                ConstEvalErrorKind::InvalidShift => {
-                    "invalid shift in integer constant expression".to_string()
-                }
-                ConstEvalErrorKind::Overflow => {
-                    "integer overflow in constant expression".to_string()
-                }
-                ConstEvalErrorKind::NotConstant => {
-                    "expression is not an integer constant expression".to_string()
-                }
-            };
-            SemanticError {
-                message,
-                span: e.span,
-            }
-        })
+        expr.eval_integer_constant_expr().map_err(Into::into)
     }
 
     fn resolve_enumerators(
@@ -1555,7 +1557,7 @@ impl Checker {
                     kind: TypedExprKind::Assign {
                         target: Box::new(typed_target),
                         op_span: *op_span,
-                        value: Box::new(typed_value),
+                        value: Box::new(Self::implicit_cast(typed_value, &ty)),
                     },
                     ty,
                 })
@@ -1748,7 +1750,7 @@ impl Checker {
                             span: typed_value.diagnostic_span(),
                         });
                     }
-                    typed_values.push(typed_value);
+                    typed_values.push(Self::implicit_cast(typed_value, element_ty));
                 }
 
                 Ok(TypedInitializer::List(typed_values))
@@ -1766,7 +1768,9 @@ impl Checker {
                     });
                 }
 
-                Ok(TypedInitializer::Expr(typed_init))
+                Ok(TypedInitializer::Expr(Self::implicit_cast(
+                    typed_init, target_ty,
+                )))
             }
             (Type::Array { .. }, Initializer::Expr(_)) => Err(SemanticError {
                 message: "array must be initialized with list".to_string(),
@@ -1943,7 +1947,10 @@ impl Checker {
                             span: expr.diagnostic_span(),
                         });
                     }
-                    Ok(TypedStatement::Return(Some(typed_expr)))
+                    Ok(TypedStatement::Return(Some(Self::implicit_cast(
+                        typed_expr,
+                        return_type,
+                    ))))
                 } else {
                     let return_type = self
                         .current_function_return_type
@@ -2180,12 +2187,12 @@ impl Checker {
             .transpose()?;
         let global_init = match &typed_init {
             Some(TypedInitializer::Expr(expr)) => Some(GlobalInitializer::Scalar(
-                Self::eval_typed_integer_constant_expr(expr)?,
+                TypedExpr::eval_global_initializer(expr)?,
             )),
             Some(TypedInitializer::List(exprs)) => {
                 let values = exprs
                     .iter()
-                    .map(Self::eval_typed_integer_constant_expr)
+                    .map(TypedExpr::eval_global_initializer)
                     .collect::<Result<Vec<_>, _>>()?;
                 Some(GlobalInitializer::List(values))
             }

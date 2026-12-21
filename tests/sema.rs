@@ -47,6 +47,14 @@ fn check_source_err(source: &str) -> rivet::sema::SemanticError {
     check(&program).expect_err("semantic check should fail")
 }
 
+// Use an expression statement to inspect a value before any return conversion.
+fn statement_expr(statement: &TypedStatement) -> &rivet::typed_ast::TypedExpr {
+    let TypedStatement::ExprStatement(expr) = statement else {
+        panic!("expected an expression statement");
+    };
+    expr
+}
+
 fn typed_return_expr(statement: &TypedStatement) -> &rivet::typed_ast::TypedExpr {
     let TypedStatement::Return(Some(expr)) = statement else {
         panic!("expected return statement with expression");
@@ -309,6 +317,15 @@ fn accepts_global_array_initializer_list() {
         }
     );
     assert_eq!(global.init, Some(GlobalInitializer::List(vec![1, 2])));
+}
+
+#[test]
+fn global_pointer_array_accepts_null_pointer_constants() {
+    let program = check_source("int *items[2] = {0, 1 - 1}; int main(void) { return 0; }");
+    let TypedExternalDecl::Global(global) = &program.declarations[0] else {
+        panic!("expected typed global declaration");
+    };
+    assert_eq!(global.init, Some(GlobalInitializer::List(vec![0, 0])));
 }
 
 #[test]
@@ -1484,7 +1501,7 @@ fn typed_unary_negate_preserves_unsigned_operand_type() {
                 span: span(),
             })),
         }]),
-        return_stmt(Expr::Unary {
+        Statement::ExprStatement(Expr::Unary {
             op: UnaryOp::Negate,
             op_span: span(),
             expr: Box::new(Expr::Variable {
@@ -1496,7 +1513,7 @@ fn typed_unary_negate_preserves_unsigned_operand_type() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[1]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[1]);
 
     assert_eq!(expr.ty, Type::UnsignedInt);
     assert!(matches!(expr.kind, TypedExprKind::Unary { .. }));
@@ -1516,7 +1533,7 @@ fn typed_unary_bitwise_not_preserves_unsigned_operand_type() {
                 span: span(),
             })),
         }]),
-        return_stmt(Expr::Unary {
+        Statement::ExprStatement(Expr::Unary {
             op: UnaryOp::BitwiseNot,
             op_span: span(),
             expr: Box::new(Expr::Variable {
@@ -1528,7 +1545,7 @@ fn typed_unary_bitwise_not_preserves_unsigned_operand_type() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[1]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[1]);
 
     assert_eq!(expr.ty, Type::UnsignedInt);
     assert!(matches!(expr.kind, TypedExprKind::Unary { .. }));
@@ -1579,7 +1596,7 @@ fn typed_pointer_dereference_has_pointee_type() {
                 "buf",
                 span(),
             )],
-            body: vec![return_stmt(Expr::Unary {
+            body: vec![Statement::ExprStatement(Expr::Unary {
                 op: UnaryOp::Dereference,
                 op_span: span(),
                 expr: Box::new(Expr::Variable {
@@ -1601,7 +1618,7 @@ fn typed_pointer_dereference_has_pointee_type() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::Char);
     let TypedExprKind::LvalueToRvalue { expr: inner, .. } = &expr.kind else {
@@ -2391,6 +2408,20 @@ fn accepts_void_pointer_comparison_with_object_pointer() {
 }
 
 #[test]
+fn return_converts_the_expression_to_the_declared_result_type() {
+    let source = "bool flag(void) { return 256; } int main(void) { return flag(); }";
+    let program = check_source(source);
+    let result = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(result.ty, Type::Bool);
+    let TypedExprKind::Cast { expr, .. } = &result.kind else {
+        panic!("expected conversion to the function return type");
+    };
+    assert_eq!(expr.ty, Type::Int);
+    assert_eq!(result.diagnostic_span(), expr.diagnostic_span());
+    assert_eq!(result.eval_integer_constant_expr(), Ok(1));
+}
+
+#[test]
 fn accepts_bare_return_from_void_function() {
     check_source(
         "void set(int *p) { *p = 7; return; } int main() { int x = 0; set(&x); return x; }",
@@ -2605,6 +2636,27 @@ fn rejects_assignment_between_different_pointer_types() {
 }
 
 #[test]
+fn assignment_converts_the_value_and_preserves_the_target_lvalue() {
+    let program = check_source("int main(void) { bool flag; flag = 256; return flag; }");
+    let TypedStatement::ExprStatement(expr) = &first_typed_function(&program).body[1] else {
+        panic!("expected expression statement");
+    };
+    let TypedExprKind::Assign { target, value, .. } = &expr.kind else {
+        panic!("expected assignment");
+    };
+    assert!(matches!(target.kind, TypedExprKind::Variable { .. }));
+    assert_eq!(value.ty, Type::Bool);
+    let TypedExprKind::Cast { expr: inner, .. } = &value.kind else {
+        panic!("expected conversion of the assigned value");
+    };
+    assert_eq!(inner.ty, Type::Int);
+    assert!(matches!(
+        inner.kind,
+        TypedExprKind::IntLiteral { value: 256, .. }
+    ));
+}
+
+#[test]
 fn typed_char_compound_assignment_has_target_type() {
     let program = main_program(vec![
         Statement::Decl(vec![rivet::ast::LocalDecl {
@@ -2618,7 +2670,7 @@ fn typed_char_compound_assignment_has_target_type() {
                 span: span(),
             })),
         }]),
-        return_stmt(Expr::CompoundAssign {
+        Statement::ExprStatement(Expr::CompoundAssign {
             target: Box::new(Expr::Variable {
                 name: "c".to_string(),
                 span: span(),
@@ -2636,7 +2688,7 @@ fn typed_char_compound_assignment_has_target_type() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[1]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[1]);
 
     assert_eq!(expr.ty, Type::Char);
     assert!(matches!(expr.kind, TypedExprKind::CompoundAssign { .. }));
@@ -3139,8 +3191,8 @@ fn typed_string_literal_has_raw_char_array_type() {
 
 #[test]
 fn sizeof_string_literal_uses_raw_array_type_without_decay() {
-    let typed_program = check_source("int main() { return sizeof(\"abc\"); }");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let typed_program = check_source("int main() { (sizeof(\"abc\")); }");
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -3151,8 +3203,8 @@ fn sizeof_string_literal_uses_raw_array_type_without_decay() {
 
 #[test]
 fn sizeof_adjacent_string_literals_uses_concatenated_array_size() {
-    let typed_program = check_source("int main() { return sizeof(\"foo\" \"bar\"); }");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let typed_program = check_source("int main() { (sizeof(\"foo\" \"bar\")); }");
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -4810,7 +4862,7 @@ fn typed_integer_literal_suffixes_choose_literal_type() {
     ];
 
     for (suffix, expected_ty) in cases {
-        let program = main_program(vec![return_stmt(Expr::IntLiteral {
+        let program = main_program(vec![Statement::ExprStatement(Expr::IntLiteral {
             value: 1,
             suffix,
             base: IntLiteralBase::Decimal,
@@ -4818,7 +4870,7 @@ fn typed_integer_literal_suffixes_choose_literal_type() {
         })]);
 
         let typed_program = check(&program).expect("semantic check should succeed");
-        let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+        let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
         assert_eq!(expr.ty, expected_ty);
     }
@@ -4893,7 +4945,7 @@ fn typed_unsuffixed_hex_literals_use_hex_candidate_types() {
     ];
 
     for (value, expected_ty) in cases {
-        let program = main_program(vec![return_stmt(Expr::IntLiteral {
+        let program = main_program(vec![Statement::ExprStatement(Expr::IntLiteral {
             value,
             suffix: IntLiteralSuffix::None,
             base: IntLiteralBase::Hex,
@@ -4901,7 +4953,7 @@ fn typed_unsuffixed_hex_literals_use_hex_candidate_types() {
         })]);
 
         let typed_program = check(&program).expect("semantic check should succeed");
-        let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+        let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
         assert_eq!(expr.ty, expected_ty);
     }
@@ -4926,7 +4978,7 @@ fn rejects_unsuffixed_hex_literals_that_do_not_fit_current_integer_types() {
 
 #[test]
 fn typed_scalar_cast_has_target_type() {
-    let program = main_program(vec![return_stmt(Expr::Cast {
+    let program = main_program(vec![Statement::ExprStatement(Expr::Cast {
         ty: Type::UnsignedLong,
         span: span(),
         expr: Box::new(Expr::IntLiteral {
@@ -4938,7 +4990,7 @@ fn typed_scalar_cast_has_target_type() {
     })]);
 
     let typed_program = check(&program).expect("semantic check should succeed");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
 
@@ -4951,13 +5003,13 @@ fn typed_scalar_cast_has_target_type() {
 
 #[test]
 fn sizeof_type_folds_to_unsigned_long_literal() {
-    let program = main_program(vec![return_stmt(Expr::SizeOfType {
+    let program = main_program(vec![Statement::ExprStatement(Expr::SizeOfType {
         ty: Type::Int,
         span: span(),
     })]);
 
     let typed_program = check(&program).expect("semantic check should succeed");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -4968,13 +5020,13 @@ fn sizeof_type_folds_to_unsigned_long_literal() {
 
 #[test]
 fn sizeof_pointer_type_folds_to_unsigned_long_literal() {
-    let program = main_program(vec![return_stmt(Expr::SizeOfType {
+    let program = main_program(vec![Statement::ExprStatement(Expr::SizeOfType {
         ty: Type::Pointer(Box::new(Type::Char)),
         span: span(),
     })]);
 
     let typed_program = check(&program).expect("semantic check should succeed");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[0]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[0]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -4985,8 +5037,8 @@ fn sizeof_pointer_type_folds_to_unsigned_long_literal() {
 
 #[test]
 fn sizeof_expression_uses_raw_array_type_without_decay() {
-    let typed_program = check_source("int main() { int nums[3]; return sizeof(nums); }");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[1]);
+    let typed_program = check_source("int main() { int nums[3]; (sizeof(nums)); }");
+    let expr = statement_expr(&first_typed_function(&typed_program).body[1]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -4997,8 +5049,8 @@ fn sizeof_expression_uses_raw_array_type_without_decay() {
 
 #[test]
 fn sizeof_pointer_dereference_uses_pointee_type() {
-    let typed_program = check_source("int main() { char *p; return sizeof(*p); }");
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[1]);
+    let typed_program = check_source("int main() { char *p; (sizeof(*p)); }");
+    let expr = statement_expr(&first_typed_function(&typed_program).body[1]);
 
     assert_eq!(expr.ty, Type::UnsignedLong);
     assert!(matches!(
@@ -5134,9 +5186,9 @@ fn direct_struct_member_access_resolves_field_type_and_offset() {
 #[test]
 fn pointer_struct_member_access_resolves_field_type_and_offset() {
     let typed_program = check_source(
-        "typedef struct { char *ptr; unsigned long num_left; } Ctx; int main() { Ctx ctx; Ctx *p = &ctx; return p->num_left; }",
+        "typedef struct { char *ptr; unsigned long num_left; } Ctx; int main() { Ctx ctx; Ctx *p = &ctx; p->num_left; }",
     );
-    let expr = typed_return_expr(&first_typed_function(&typed_program).body[2]);
+    let expr = statement_expr(&first_typed_function(&typed_program).body[2]);
 
     let TypedExprKind::LvalueToRvalue { expr: member, .. } = &expr.kind else {
         panic!("expected member access to decay through lvalue-to-rvalue");
@@ -5446,11 +5498,10 @@ fn conditional_applies_integer_promotions_and_usual_conversions() {
         ("a : 1L", Type::Long),
         ("1U : b", Type::UnsignedInt),
     ] {
-        let source = format!(
-            "int f(char a, char b) {{ return a ? {operands}; }} int main() {{ return 0; }}"
-        );
+        let source =
+            format!("int f(char a, char b) {{ a ? {operands}; }} int main() {{ return 0; }}");
         let program = check_source(&source);
-        let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+        let expr = statement_expr(&first_typed_function(&program).body[0]);
         assert_eq!(expr.ty, expected, "{source}");
     }
 }
@@ -5464,11 +5515,10 @@ fn conditional_resolves_pointer_types_in_either_order() {
         ("p : v", Type::Void),
         ("v : p", Type::Void),
     ] {
-        let source = format!(
-            "void *f(int *p, void *v) {{ return p ? {operands}; }} int main() {{ return 0; }}"
-        );
+        let source =
+            format!("void *f(int *p, void *v) {{ p ? {operands}; }} int main() {{ return 0; }}");
         let program = check_source(&source);
-        let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+        let expr = statement_expr(&first_typed_function(&program).body[0]);
         assert_eq!(expr.ty, Type::Pointer(Box::new(pointee)), "{source}");
     }
 }
@@ -5518,8 +5568,8 @@ fn comma_is_allowed_in_an_unevaluated_conditional_branch() {
 
 #[test]
 fn comma_preserves_the_right_operands_narrow_type() {
-    let program = check_source("int main() { return (1, (unsigned short)42); }");
-    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    let program = check_source("int main() { (1, (unsigned short)42); }");
+    let expr = statement_expr(&first_typed_function(&program).body[0]);
     assert_eq!(expr.ty, Type::UnsignedShort);
 }
 
@@ -5692,8 +5742,8 @@ fn unsigned_constant_subtraction_wraps_at_32_bits() {
 
 #[test]
 fn unsigned_negation_wraps_at_32_bits() {
-    let program = check_source("int main() { return -1U; }");
-    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    let program = check_source("int main() { -1U; }");
+    let expr = statement_expr(&first_typed_function(&program).body[0]);
     assert_eq!(expr.eval_integer_constant_expr(), Ok(i64::from(u32::MAX)));
 }
 
@@ -5708,8 +5758,8 @@ fn signed_negation_rejects_minimum_int_overflow() {
 }
 
 fn assert_folded_integer(source: &str, expected: Result<i64, ConstEvalErrorKind>) {
-    let program = check_source(&format!("int main() {{ return {source}; }}"));
-    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    let program = check_source(&format!("int main() {{ {source}; }}"));
+    let expr = statement_expr(&first_typed_function(&program).body[0]);
     assert_eq!(
         expr.eval_integer_constant_expr().map_err(|err| err.kind),
         expected,

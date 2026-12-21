@@ -210,4 +210,15 @@ impl TypedExpr {
             }),
         }
     }
+
+    pub(crate) fn eval_global_initializer(&self) -> Result<i64, ConstEvalError> {
+        if self.ty.is_pointer()
+            && let TypedExprKind::Cast { expr, .. } = &self.kind
+            && expr.is_null_pointer_constant()
+        {
+            Ok(0)
+        } else {
+            self.eval_integer_constant_expr()
+        }
+    }
 }
