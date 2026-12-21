@@ -187,9 +187,7 @@ impl TypedExpr {
                     }),
                 }
             }
-            TypedExprKind::Cast {
-                target_ty, expr, ..
-            } => {
+            TypedExprKind::Cast { expr, .. } => {
                 if !expr.ty.is_integer() {
                     return Err(ConstEvalError {
                         kind: ConstEvalErrorKind::NotConstant,
@@ -197,7 +195,7 @@ impl TypedExpr {
                     });
                 }
 
-                if let Some(properties) = target_ty.integer_properties() {
+                if let Some(properties) = self.ty.integer_properties() {
                     Ok(properties.convert_value(expr.eval_integer_constant_expr()?))
                 } else {
                     Err(ConstEvalError {

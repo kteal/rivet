@@ -211,7 +211,6 @@ pub enum TypedExprKind {
         span: Span,
     },
     Cast {
-        target_ty: Type,
         expr: Box<TypedExpr>,
         span: Span,
     },

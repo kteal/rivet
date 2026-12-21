@@ -7,6 +7,7 @@ fn rv32_integer_properties_match_storage_and_rank() {
         enumerators: None,
     };
     for (ty, width, signed, rank) in [
+        (Type::Bool, 8, false, IntegerRank::Bool),
         (Type::Char, 8, false, IntegerRank::Char),
         (Type::UnsignedChar, 8, false, IntegerRank::Char),
         (Type::SignedChar, 8, true, IntegerRank::Char),
@@ -35,6 +36,7 @@ fn rv32_integer_properties_match_storage_and_rank() {
 
 #[test]
 fn integer_rank_increases_even_when_int_and_long_have_equal_width() {
+    assert!(IntegerRank::Bool < IntegerRank::Char);
     assert!(IntegerRank::Char < IntegerRank::Short);
     assert!(IntegerRank::Short < IntegerRank::Int);
     assert!(IntegerRank::Int < IntegerRank::Long);
@@ -128,6 +130,20 @@ fn integer_conversion_uses_destination_width_and_signedness() {
     ] {
         let properties = ty.integer_properties().unwrap();
         assert_eq!(properties.convert_value(input), expected, "{ty:?} {input}");
+    }
+}
+
+#[test]
+fn rv32_bool_promotes_to_int_and_has_byte_alignment() {
+    assert_eq!(Type::Bool.promoted(), Some(Type::Int));
+    assert_eq!(Type::Bool.align(), 1);
+}
+
+#[test]
+fn bool_conversion_tests_the_full_value_before_narrowing() {
+    let properties = Type::Bool.integer_properties().unwrap();
+    for (input, expected) in [(0, 0), (1, 1), (-1, 1), (256, 1)] {
+        assert_eq!(properties.convert_value(input), expected, "{input}");
     }
 }
 

@@ -526,6 +526,29 @@ fn lexes_do_keyword() {
 }
 
 #[test]
+fn lexes_both_bool_spellings_and_boolean_literals() {
+    let tokens = lex_with_struct("bool _Bool true false").unwrap();
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::KwBool,
+            TokenKind::KwBool,
+            TokenKind::BoolLiteral(true),
+            TokenKind::BoolLiteral(false),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn boolean_keyword_prefixes_remain_part_of_identifiers() {
+    for name in ["boolean", "_BoolFlag", "true_value", "falsehood"] {
+        let tokens = lex_with_struct(name).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Ident(name.to_string()));
+    }
+}
+
+#[test]
 fn lexes_char_keyword() {
     let tokens = lex_with_struct("char x;").expect("lexing should succeed");
 

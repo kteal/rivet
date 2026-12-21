@@ -3,7 +3,7 @@ use crate::typed_ast::{
     GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
     TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
 };
-use crate::types::{IntegerProperties, Type};
+use crate::types::{IntegerProperties, IntegerRank, Type};
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 
@@ -335,6 +335,9 @@ impl Codegen {
 
     fn emit_integer_conversion(&mut self, properties: IntegerProperties) {
         match (properties.width, properties.signed) {
+            (8, false) if properties.rank == IntegerRank::Bool => {
+                self.emit_line(format_args!("snez a0, a0"));
+            }
             (8, false) => self.emit_line(format_args!("andi a0, a0, 255")),
             (8, true) => {
                 self.emit_line(format_args!("slli a0, a0, 24"));
@@ -771,11 +774,9 @@ impl Codegen {
             TypedExprKind::PrefixDec { expr, .. } => self.emit_inc_dec(expr, -1, false),
             TypedExprKind::PostfixInc { expr, .. } => self.emit_inc_dec(expr, 1, true),
             TypedExprKind::PostfixDec { expr, .. } => self.emit_inc_dec(expr, -1, true),
-            TypedExprKind::Cast {
-                target_ty, expr, ..
-            } => {
-                self.emit_expr(expr);
-                self.emit_convert_to_type(target_ty);
+            TypedExprKind::Cast { expr: inner, .. } => {
+                self.emit_expr(inner);
+                self.emit_convert_to_type(&expr.ty);
             }
             TypedExprKind::FunctionDesignator { name, .. } => {
                 self.emit_line(format_args!("la a0, {name}"));

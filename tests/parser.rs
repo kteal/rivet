@@ -1982,6 +1982,39 @@ fn assert_duplicate_specifier_span(decl: &str, keyword: &str) {
 }
 
 #[test]
+fn boolean_literals_can_start_statements_and_preserve_their_spans() {
+    for (literal, expected) in [("true", true), ("false", false)] {
+        let source = format!("int main(void) {{ {literal}; }}");
+        let Statement::ExprStatement(expr) = only_statement(&source) else {
+            panic!("expected an expression statement");
+        };
+        let span = expr.diagnostic_span();
+        assert_eq!(&source[span.start..span.end], literal);
+        assert!(matches!(expr, Expr::BoolLiteral { value, .. } if value == expected));
+    }
+}
+
+#[test]
+fn both_bool_spellings_declare_the_same_type() {
+    for spec in ["bool", "_Bool"] {
+        let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
+        assert_eq!(single_decl(&decl).ty, Type::Bool, "{spec}");
+    }
+}
+
+#[test]
+fn rejects_signedness_and_width_modifiers_on_bool() {
+    for spec in ["unsigned bool", "bool signed", "short bool", "_Bool long"] {
+        parse_source_err(&format!("int main(void) {{ {spec} x; }}"));
+    }
+}
+
+#[test]
+fn mixing_bool_spellings_reports_the_duplicate_specifier() {
+    assert_duplicate_specifier_span("bool _Bool x;", "_Bool");
+}
+
+#[test]
 fn rejects_repeated_builtin_specifiers_unsigned() {
     assert_duplicate_specifier_span("unsigned unsigned int x;", "unsigned");
 }

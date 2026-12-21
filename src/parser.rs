@@ -85,6 +85,7 @@ enum TypeSpecifier {
     Unsigned,
     Long,
     Short,
+    Bool,
     TypedefName(String),
     Void,
     Struct(Type),
@@ -101,6 +102,7 @@ enum BaseType {
     Int,
     Char,
     Void,
+    Bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +164,9 @@ impl TypeSpec {
             }
             TypeSpecifier::Char => {
                 Self::set_specifier(&mut self.base_type, BaseType::Char, "base type", span)
+            }
+            TypeSpecifier::Bool => {
+                Self::set_specifier(&mut self.base_type, BaseType::Bool, "base type", span)
             }
             TypeSpecifier::Long => {
                 Self::set_specifier(&mut self.type_width, TypeWidth::Long, "type width", span)
@@ -634,6 +639,7 @@ impl Parser {
             | TokenKind::KwUnsigned
             | TokenKind::KwLong
             | TokenKind::KwShort
+            | TokenKind::KwBool
             | TokenKind::KwSigned
             | TokenKind::KwConst
             | TokenKind::KwTypedef
@@ -931,6 +937,12 @@ impl Parser {
                     saw_any = true;
                     saw_type = true;
                 }
+                TokenKind::KwBool => {
+                    self.advance();
+                    spec.type_specifiers.push((TypeSpecifier::Bool, span));
+                    saw_any = true;
+                    saw_type = true;
+                }
                 TokenKind::KwVoid => {
                     self.advance();
                     spec.type_specifiers.push((TypeSpecifier::Void, span));
@@ -1009,6 +1021,7 @@ impl Parser {
                 | TypeSpecifier::Short
                 | TypeSpecifier::Int
                 | TypeSpecifier::Long
+                | TypeSpecifier::Bool
                 | TypeSpecifier::Signed
                 | TypeSpecifier::Unsigned
                 | TypeSpecifier::Void => type_spec.add_specifier(type_specifier, *span)?,
@@ -1121,6 +1134,9 @@ impl Parser {
 
             // void
             (Some(BaseType::Void), None, None) => Ok(Type::Void),
+
+            // bool
+            (Some(BaseType::Bool), None, None) => Ok(Type::Bool),
 
             _ => Err(ParseError {
                 message: "unsupported or invalid type specifier combination".to_string(),
@@ -1562,6 +1578,10 @@ impl Parser {
                     span: Span::new(token.span.file_id, start, end),
                 })
             }
+            TokenKind::BoolLiteral(value) => Ok(Expr::BoolLiteral {
+                value,
+                span: token.span,
+            }),
             found => Err(ParseError {
                 message: format!("expected expression, found {found:?}"),
                 span: token.span,
@@ -2058,6 +2078,7 @@ impl Parser {
             TokenKind::Ident(_)
                 | TokenKind::IntLiteral { .. }
                 | TokenKind::CharLiteral(_)
+                | TokenKind::BoolLiteral(_)
                 | TokenKind::LParen
                 | TokenKind::Minus
                 | TokenKind::Bang

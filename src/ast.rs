@@ -239,6 +239,10 @@ pub enum Expr {
         false_expr: Box<Self>,
         span: Span,
     },
+    BoolLiteral {
+        value: bool,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -253,7 +257,8 @@ impl Expr {
             | Self::SizeOfType { span, .. }
             | Self::SizeOfExpr { span, .. }
             | Self::StringLiteral { span, .. }
-            | Self::Conditional { span, .. } => *span,
+            | Self::Conditional { span, .. }
+            | Self::BoolLiteral { span, .. } => *span,
             Self::Unary { op_span, .. }
             | Self::Binary { op_span, .. }
             | Self::Assign { op_span, .. }

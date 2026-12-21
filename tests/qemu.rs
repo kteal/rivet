@@ -484,6 +484,73 @@ fn qemu_string_literal_programs_return_expected_values() {
 }
 
 #[test]
+fn qemu_bool_literals_have_boolean_size_and_values() {
+    run_qemu_case(
+        "bool-literals",
+        "int main(void) { return sizeof(true) == 1 && true == 1 && false == 0; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_explicit_bool_cast_uses_destination_type() {
+    run_qemu_case(
+        "explicit-bool-cast",
+        "int main(void) { int x = 256; return (bool)x == 1; }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_bool_parameter_normalizes_before_narrowing() {
+    run_qemu_case(
+        "bool-parameter-conversion",
+        "int read_flag(bool flag) { return flag; }
+         int main(void) { return read_flag(256); }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_indirect_call_converts_bool_argument_once() {
+    run_qemu_case(
+        "indirect-bool-argument",
+        "int read_flag(bool flag) { return flag; }
+         int main(void) {
+            int (*read)(bool) = read_flag;
+            int x = 256;
+            int result = read(x++);
+            return result == 1 && x == 257;
+        }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_bool_initialization_distinguishes_null_and_non_null_pointers() {
+    run_qemu_case(
+        "bool-pointer-conversion",
+        "int main(void) {
+            int x = 0;
+            int *p = 0;
+            bool present = &x;
+            bool absent = p;
+            return present + 2 * absent;
+        }",
+        1,
+    );
+}
+
+#[test]
+fn qemu_local_bool_normalizes_before_narrowing() {
+    run_qemu_case(
+        "bool-local-conversion",
+        "int main(void) { bool x = 256; return x; }",
+        1,
+    );
+}
+
+#[test]
 fn qemu_logical_operator_programs_return_expected_values() {
     run_qemu_case(
         "logical-and-true",

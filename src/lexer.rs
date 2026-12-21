@@ -11,6 +11,7 @@ pub enum TokenKind {
     KwSigned,
     KwLong,
     KwShort,
+    KwBool,
     KwConst,
     KwReturn,
     KwIf,
@@ -38,6 +39,7 @@ pub enum TokenKind {
     },
     CharLiteral(i32),
     StringLiteral(Vec<u8>),
+    BoolLiteral(bool),
     LParen,
     RParen,
     LBrace,
@@ -468,6 +470,7 @@ impl<'a> Lexer<'a> {
             "signed" => TokenKind::KwSigned,
             "long" => TokenKind::KwLong,
             "short" => TokenKind::KwShort,
+            "bool" | "_Bool" => TokenKind::KwBool,
             "const" => TokenKind::KwConst,
             "return" => TokenKind::KwReturn,
             "if" => TokenKind::KwIf,
@@ -487,6 +490,8 @@ impl<'a> Lexer<'a> {
             "switch" => TokenKind::KwSwitch,
             "case" => TokenKind::KwCase,
             "default" => TokenKind::KwDefault,
+            "true" => TokenKind::BoolLiteral(true),
+            "false" => TokenKind::BoolLiteral(false),
             _ => TokenKind::Ident(text),
         };
 

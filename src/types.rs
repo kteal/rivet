@@ -25,6 +25,7 @@ pub enum Type {
     UnsignedLong,
     Short,
     UnsignedShort,
+    Bool,
     Pointer(Box<Self>),
     Array {
         element: Box<Self>,
@@ -137,7 +138,8 @@ impl Type {
             | Self::UnsignedLong
             | Self::Enum { .. }
             | Self::Short
-            | Self::UnsignedShort => self.size(),
+            | Self::UnsignedShort
+            | Self::Bool => self.size(),
             Self::Array { element, .. } => element.align(),
             Self::Struct { fields } => Self::struct_align(fields),
             Self::StructTag { fields, .. } => fields.as_ref().map_or_else(
@@ -155,6 +157,7 @@ impl Type {
         self == value
             || (self.is_integer() && value.is_integer())
             || self.is_void_pointer_compatible_with(value)
+            || (*self == Self::Bool && value.is_scalar())
     }
 
     #[must_use]
@@ -272,6 +275,7 @@ impl Type {
     #[must_use]
     pub const fn integer_properties(&self) -> Option<IntegerProperties> {
         match self {
+            Self::Bool => Some(IntegerProperties::new(8, false, IntegerRank::Bool)),
             Self::Char | Self::UnsignedChar => {
                 Some(IntegerProperties::new(8, false, IntegerRank::Char))
             }
@@ -301,6 +305,7 @@ impl std::fmt::Display for Type {
             Self::UnsignedLong => write!(f, "unsigned long"),
             Self::Short => write!(f, "short"),
             Self::UnsignedShort => write!(f, "unsigned short"),
+            Self::Bool => write!(f, "bool"),
             Self::Void => write!(f, "void"),
             Self::Pointer(inner) => write!(f, "{inner} *"),
             Self::Array { element, len } => {
@@ -354,6 +359,7 @@ pub const fn align_to(value: usize, align: usize) -> usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IntegerRank {
+    Bool,
     Char,
     Short,
     Int,
@@ -363,6 +369,7 @@ pub enum IntegerRank {
 impl IntegerRank {
     const fn unsigned_type(self) -> Type {
         match self {
+            Self::Bool => Type::Bool,
             Self::Char => Type::UnsignedChar,
             Self::Short => Type::UnsignedShort,
             Self::Int => Type::UnsignedInt,
@@ -392,6 +399,7 @@ impl IntegerProperties {
     #[allow(clippy::cast_sign_loss)]
     pub fn convert_value(self, value: i64) -> i64 {
         match (self.width, self.signed) {
+            (8, false) if self.rank == IntegerRank::Bool => i64::from(value != 0),
             (8, false) => i64::from(value as u8),
             (8, true) => i64::from(value as i8),
             (16, false) => i64::from(value as u16),

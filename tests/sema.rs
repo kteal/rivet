@@ -2674,49 +2674,37 @@ fn typed_postfix_increment_preserves_postfix_kind() {
 }
 
 #[test]
-fn typed_call_preserves_typed_arguments() {
-    let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: Type::Int,
-            name_span: span(),
-            name: "id".to_string(),
-            params: vec![param_with_span(Type::Char, "c", span())],
-            body: vec![return_stmt(Expr::Variable {
-                name: "c".to_string(),
-                span: span(),
-            })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: Type::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(call_expr(
-                "id",
-                vec![Expr::IntLiteral {
-                    value: 65,
-                    suffix: IntLiteralSuffix::None,
-                    base: IntLiteralBase::Decimal,
-                    span: span(),
-                }],
-            ))],
-        },
-    ]);
-
-    let typed_program = check(&program).expect("semantic check should succeed");
-
-    let expr = typed_return_expr(&typed_function_at(&typed_program, 1).body[0]);
-
+fn typed_call_converts_arguments_to_parameter_types_and_preserves_spans() {
+    let source = "int f(char c, int n, bool flag);
+                  int main(void) { return f(65, 7, 256); }";
+    let program = check_source(source);
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
     let TypedExprKind::Call { args, .. } = &expr.kind else {
         panic!("expected call expression");
     };
 
     assert_eq!(expr.ty, Type::Int);
-    assert_eq!(args.len(), 1);
-    assert_eq!(args[0].ty, Type::Int);
-    assert!(matches!(args[0].kind, TypedExprKind::IntLiteral { .. }));
+    assert_eq!(args.len(), 3);
+    for (arg, ty, text) in [
+        (&args[0], Type::Char, "65"),
+        (&args[1], Type::Int, "7"),
+        (&args[2], Type::Bool, "256"),
+    ] {
+        let span = arg.diagnostic_span();
+        assert_eq!(&source[span.start..span.end], text);
+        assert_eq!(arg.ty, ty, "argument {text}");
+    }
+    for (arg, original) in [(&args[0], 65), (&args[2], 256)] {
+        let TypedExprKind::Cast { expr, .. } = &arg.kind else {
+            panic!("expected an implicit conversion of {original}");
+        };
+        assert_eq!(expr.ty, Type::Int);
+        assert!(matches!(expr.kind, TypedExprKind::IntLiteral { value, .. } if value == original));
+    }
+    assert!(matches!(
+        args[1].kind,
+        TypedExprKind::IntLiteral { value: 7, .. }
+    ));
 }
 
 #[test]
@@ -4954,16 +4942,10 @@ fn typed_scalar_cast_has_target_type() {
 
     assert_eq!(expr.ty, Type::UnsignedLong);
 
-    let TypedExprKind::Cast {
-        target_ty,
-        expr: inner,
-        ..
-    } = &expr.kind
-    else {
+    let TypedExprKind::Cast { expr: inner, .. } = &expr.kind else {
         panic!("expected typed cast expression");
     };
 
-    assert_eq!(target_ty, &Type::UnsignedLong);
     assert_eq!(inner.ty, Type::Int);
 }
 
@@ -5933,8 +5915,19 @@ fn rejects_conditional_struct_result_even_without_member_access() {
 }
 
 #[test]
+fn constant_implicit_cast_normalizes_bool_argument() {
+    let program = check_source("int f(bool flag); int main(void) { return f(256); }");
+    let call = typed_return_expr(&first_typed_function(&program).body[0]);
+    let TypedExprKind::Call { args, .. } = &call.kind else {
+        panic!("expected call expression");
+    };
+    assert_eq!(args[0].eval_integer_constant_expr(), Ok(1));
+}
+
+#[test]
 fn constant_cast_uses_rv32_destination_width_and_signedness() {
     for (source, expected) in [
+        ("(bool)256", 1),
         ("(unsigned char)257", 1),
         ("(unsigned char)-1", 255),
         ("(char)255", 255),

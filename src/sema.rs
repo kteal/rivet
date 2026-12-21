@@ -739,6 +739,20 @@ impl Checker {
         Self::lvalue_to_rvalue(expr)
     }
 
+    fn implicit_cast(expr: TypedExpr, target_ty: &Type) -> TypedExpr {
+        if expr.ty == *target_ty {
+            expr
+        } else {
+            TypedExpr {
+                kind: TypedExprKind::Cast {
+                    span: expr.diagnostic_span(),
+                    expr: Box::new(expr),
+                },
+                ty: target_ty.clone(),
+            }
+        }
+    }
+
     fn check_binary_op_types(
         op: BinaryOp,
         op_span: Span,
@@ -1209,20 +1223,21 @@ impl Checker {
 
         let typed_args = args
             .iter()
-            .map(|arg| self.check_expr(arg))
+            .zip(function_ty.params.iter())
+            .map(|(arg, ty)| {
+                let typed_arg = self.check_expr(arg)?;
+                if !Self::is_assignable_expr(ty, &typed_arg) {
+                    return Err(SemanticError {
+                        message: format!(
+                            "cannot pass value of type '{}' to parameter of type '{ty}'",
+                            typed_arg.ty,
+                        ),
+                        span: typed_arg.diagnostic_span(),
+                    });
+                }
+                Ok(Self::implicit_cast(typed_arg, ty))
+            })
             .collect::<Result<Vec<_>, _>>()?;
-
-        for (ty, typed_arg) in function_ty.params.iter().zip(&typed_args) {
-            if !Self::is_assignable_expr(ty, typed_arg) {
-                return Err(SemanticError {
-                    message: format!(
-                        "cannot pass value of type '{}' to parameter of type '{ty}'",
-                        typed_arg.ty,
-                    ),
-                    span: typed_arg.diagnostic_span(),
-                });
-            }
-        }
 
         Ok(TypedExpr {
             ty: *function_ty.return_type.clone(),
@@ -1295,7 +1310,6 @@ impl Checker {
         Ok(TypedExpr {
             ty: ty.clone(),
             kind: TypedExprKind::Cast {
-                target_ty: ty.clone(),
                 expr: Box::new(typed_expr),
                 span,
             },
@@ -1635,6 +1649,13 @@ impl Checker {
                 false_expr,
                 span,
             } => self.check_conditional_expr(condition, true_expr, false_expr, *span),
+            Expr::BoolLiteral { value, span } => Ok(TypedExpr {
+                kind: TypedExprKind::IntLiteral {
+                    value: u64::from(*value),
+                    span: *span,
+                },
+                ty: Type::Bool,
+            }),
         }
     }
 
