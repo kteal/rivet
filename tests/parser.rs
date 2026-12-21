@@ -626,6 +626,30 @@ fn parses_prefix_postfix_and_unary_expressions() {
 }
 
 #[test]
+fn comma_is_left_associative_and_binds_more_loosely_than_assignment() {
+    let expr = only_return_expr("int main() { return x = 1, y = 2, x + y; }");
+    let Expr::Binary {
+        op: BinaryOp::Comma,
+        left,
+        ..
+    } = expr
+    else {
+        panic!("expected comma at expression root");
+    };
+    let Expr::Binary {
+        op: BinaryOp::Comma,
+        left,
+        right,
+        ..
+    } = *left
+    else {
+        panic!("expected the first two assignments to group together");
+    };
+    assert!(matches!(*left, Expr::Assign { .. }));
+    assert!(matches!(*right, Expr::Assign { .. }));
+}
+
+#[test]
 fn parses_expression_precedence() {
     let expr = only_return_expr("int main() { return 1 + 2 * 3; }");
     let Expr::Binary {

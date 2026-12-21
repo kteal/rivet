@@ -14,6 +14,9 @@ of C, Rust, and RISC-V. I write the compiler itself entirely by hand and
 use AI as a tutor to explore compiler theory and design tradeoffs. I also
 use AI to generate tests and help write documentation and development tools.
 
+See the [architecture guide](docs/ARCHITECTURE.md) to follow a C program from
+source text to RV32IM assembly.
+
 ## Quick start
 
 I recommend using the Nix development shell. It includes the Rust tools,
@@ -178,7 +181,7 @@ Expressions and operators:
 - [x] compatible pointer relational comparisons: `< <= > >=`
 - [x] string literal expressions with array-to-pointer decay
 - [x] right-associative conditional operator `?:` with integer and pointer conditions
-- [ ] comma operator
+- [x] comma operator
 - [x] scalar casts
 - [x] explicit pointer/integer and pointer/pointer casts
 - [x] `sizeof` for supported scalar, pointer, array, and function-designator expression types

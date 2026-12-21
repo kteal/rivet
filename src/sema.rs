@@ -745,6 +745,13 @@ impl Checker {
         left_type: &Type,
         right_type: &Type,
     ) -> Result<BinaryTypeInfo, SemanticError> {
+        if matches!(op, BinaryOp::Comma) {
+            return Ok(BinaryTypeInfo {
+                operand_ty: right_type.clone(),
+                result_ty: right_type.clone(),
+            });
+        }
+
         if matches!(op, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
             if left_type.is_scalar() && right_type.is_scalar() {
                 return Ok(BinaryTypeInfo {

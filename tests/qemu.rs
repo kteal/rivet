@@ -1952,6 +1952,32 @@ fn qemu_switch_interacts_with_enclosing_control_flow() {
 }
 
 #[test]
+fn qemu_comma_evaluates_both_operands_once_in_order() {
+    run_qemu_case(
+        "comma-order",
+        "int main() {
+            int x = 2;
+            int y = (x++, x++);
+            return 10 * y + x;
+        }",
+        34,
+    );
+}
+
+#[test]
+fn qemu_parenthesized_comma_returns_a_pointer_in_one_argument() {
+    run_qemu_case(
+        "comma-pointer-argument",
+        "int add(int *p, int n) { return *p + n; }
+         int main() {
+            int x = 0;
+            return add((x = 40, &x), 2);
+         }",
+        42,
+    );
+}
+
+#[test]
 fn qemu_conditional_evaluates_condition_once_and_only_selected_branch() {
     run_qemu_case(
         "conditional-side-effects",

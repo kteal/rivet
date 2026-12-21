@@ -568,7 +568,7 @@ impl Codegen {
                 let instr = if is_unsigned { "srl" } else { "sra" };
                 self.emit_line(format_args!("{instr} a0, t0, a0"));
             }
-            BinaryOp::LogicalAnd | BinaryOp::LogicalOr => unreachable!(),
+            BinaryOp::LogicalAnd | BinaryOp::LogicalOr | BinaryOp::Comma => unreachable!(),
         }
     }
 
@@ -605,7 +605,7 @@ impl Codegen {
         left: &TypedExpr,
         right: &TypedExpr,
     ) {
-        // Short-circuit binary operations
+        // Special-case binary operations
         match op {
             BinaryOp::LogicalAnd => {
                 self.emit_logical_and(left, right);
@@ -613,6 +613,11 @@ impl Codegen {
             }
             BinaryOp::LogicalOr => {
                 self.emit_logical_or(left, right);
+                return;
+            }
+            BinaryOp::Comma => {
+                self.emit_expr(left);
+                self.emit_expr(right);
                 return;
             }
             _ => {}

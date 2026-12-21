@@ -45,6 +45,8 @@ const LOGICAL_AND_OPS: &[(TokenKind, BinaryOp)] =
     &[(TokenKind::AmpersandAmpersand, BinaryOp::LogicalAnd)];
 const LOGICAL_OR_OPS: &[(TokenKind, BinaryOp)] = &[(TokenKind::PipePipe, BinaryOp::LogicalOr)];
 
+const COMMA_OPS: &[(TokenKind, BinaryOp)] = &[(TokenKind::Comma, BinaryOp::Comma)];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
     pub message: String,
@@ -773,7 +775,7 @@ impl Parser {
 
             let value = if self.peek_kind() == &TokenKind::Equal {
                 self.expect(&TokenKind::Equal)?;
-                Some(self.parse_expr()?)
+                Some(self.parse_conditional()?)
             } else {
                 None
             };
@@ -1190,14 +1192,14 @@ impl Parser {
         if self.peek_kind() == &TokenKind::LBrace {
             self.expect(&TokenKind::LBrace)?;
             let elements = self.parse_comma_separated_until_terminator(
-                Self::parse_expr,
+                Self::parse_assignment,
                 &TokenKind::RBrace,
                 true,
             )?;
             self.expect(&TokenKind::RBrace)?;
             Ok(Initializer::List(elements))
         } else {
-            let expr = self.parse_expr()?;
+            let expr = self.parse_assignment()?;
             Ok(Initializer::Expr(expr))
         }
     }
@@ -1512,10 +1514,6 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_call_arg(&mut self) -> Result<Expr, ParseError> {
-        self.parse_expr()
-    }
-
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
         let token = self.advance();
 
@@ -1579,7 +1577,7 @@ impl Parser {
                 TokenKind::LParen => {
                     self.expect(&TokenKind::LParen)?;
                     let args = self.parse_comma_separated_until_terminator(
-                        Self::parse_call_arg,
+                        Self::parse_assignment,
                         &TokenKind::RParen,
                         false,
                     )?;
@@ -1831,7 +1829,7 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, ParseError> {
-        self.parse_assignment()
+        self.parse_left_assoc(Self::parse_assignment, COMMA_OPS)
     }
 
     // Statement parsing
@@ -2034,7 +2032,7 @@ impl Parser {
 
     fn parse_case_statement(&mut self) -> Result<Statement, ParseError> {
         let case_token = self.expect(&TokenKind::KwCase)?;
-        let value = self.parse_expr()?;
+        let value = self.parse_conditional()?;
         self.expect(&TokenKind::Colon)?;
         let body = self.parse_statement()?;
         Ok(Statement::Case {

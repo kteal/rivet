@@ -39,6 +39,12 @@ impl TypedExpr {
         right: &Self,
         operand_ty: &Type,
     ) -> Result<i64, ConstEvalError> {
+        if matches!(op, BinaryOp::Comma) {
+            return Err(ConstEvalError {
+                kind: ConstEvalErrorKind::NotConstant,
+                span: self.diagnostic_span(),
+            });
+        }
         let l = left.eval_integer_constant_expr()?;
         if matches!(op, BinaryOp::LogicalAnd) && l == 0 {
             return Ok(0);
@@ -110,6 +116,7 @@ impl TypedExpr {
                 kind: ConstEvalErrorKind::InvalidShift,
                 span: self.diagnostic_span(),
             }),
+            (BinaryOp::Comma, _) => unreachable!("handled above"),
         }
     }
 

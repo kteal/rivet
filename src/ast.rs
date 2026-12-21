@@ -287,6 +287,7 @@ pub enum BinaryOp {
     ShiftRight,
     LogicalAnd,
     LogicalOr,
+    Comma,
 }
 
 impl std::fmt::Display for BinaryOp {
@@ -310,6 +311,7 @@ impl std::fmt::Display for BinaryOp {
             Self::ShiftRight => ">>",
             Self::LogicalAnd => "&&",
             Self::LogicalOr => "||",
+            Self::Comma => ",",
         };
 
         write!(f, "{op}")

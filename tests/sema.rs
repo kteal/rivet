@@ -5518,6 +5518,30 @@ fn conditional_rejects_incompatible_operands_at_question_mark() {
 }
 
 #[test]
+fn comma_in_constant_expression_is_rejected_before_evaluating_operands() {
+    let source = "enum E { A = (1 / 0, 2) };";
+    let err = check_source_err(source);
+    let comma = source.find(',').unwrap();
+    assert_eq!(
+        err.message,
+        "expression is not an integer constant expression"
+    );
+    assert_eq!(err.span, span_from(comma, comma + 1));
+}
+
+#[test]
+fn comma_is_allowed_in_an_unevaluated_conditional_branch() {
+    check_source("enum E { A = 1 ? 42 : (1, 2) }; int main() { return A; }");
+}
+
+#[test]
+fn comma_preserves_the_right_operands_narrow_type() {
+    let program = check_source("int main() { return (1, (unsigned short)42); }");
+    let expr = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(expr.ty, Type::UnsignedShort);
+}
+
+#[test]
 fn conditional_constant_in_enum_evaluates_only_selected_branches() {
     let program = check_source(
         "enum E { A = 2 ? 40 : 1 / 0, B = 0 ? 1 / 0 : A + 2 };
