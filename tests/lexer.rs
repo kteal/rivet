@@ -599,6 +599,84 @@ fn simple_escapes_decode_identically_in_character_and_string_literals() {
 }
 
 #[test]
+fn octal_escapes_decode_one_to_three_digits() {
+    let tokens = lex_with_struct(r"'\7' '\12' '\101' '\377'").unwrap();
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::CharLiteral(7),
+            TokenKind::CharLiteral(10),
+            TokenKind::CharLiteral(65),
+            TokenKind::CharLiteral(255),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn octal_escapes_leave_non_octal_and_fourth_digits_in_the_string() {
+    let tokens = lex_with_struct(r#""\128\1017\001""#).unwrap();
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::StringLiteral(vec![10, b'8', b'A', b'7', 1]),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn rejects_out_of_range_octal_escapes_at_the_escape_span() {
+    for source in [r"'\400'", r#""abc\777""#] {
+        let err = lex_with_struct(source).expect_err("escape exceeds one byte");
+        let start = source.find('\\').unwrap();
+        assert_eq!(err.message, "octal escape sequence out of range");
+        assert_eq!(err.span, Span::new(DUMMY_FILE_ID, start, start + 4));
+    }
+}
+
+#[test]
+fn hex_escapes_consume_each_digit_once_and_stop_before_non_hex_chars() {
+    let tokens = lex_with_struct(r#"'\x1' "\x41G\xfF""#).unwrap();
+    assert_eq!(
+        token_kinds(&tokens),
+        vec![
+            TokenKind::CharLiteral(1),
+            TokenKind::StringLiteral(vec![b'A', b'G', 255]),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn hex_escapes_allow_arbitrarily_many_leading_zeros() {
+    let source = format!(r"'\x{}41'", "0".repeat(100));
+    let tokens = lex_with_struct(&source).unwrap();
+    assert_eq!(tokens[0].kind, TokenKind::CharLiteral(65));
+}
+
+#[test]
+fn hex_escapes_require_at_least_one_digit() {
+    for source in [r"'\x'", r#""abc\xG""#] {
+        let err = lex_with_struct(source).expect_err("missing hex digit");
+        let start = source.find('\\').unwrap();
+        assert_eq!(
+            err.message,
+            "hexadecimal escape sequence requires at least one digit"
+        );
+        assert_eq!(err.span, Span::new(DUMMY_FILE_ID, start, start + 2));
+    }
+}
+
+#[test]
+fn rejects_hex_escapes_larger_than_one_byte() {
+    for source in [r"'\x100'", r#""\xFFFFFFFFFFFFFFFFFFFF""#] {
+        let err = lex_with_struct(source).expect_err("escape exceeds one byte");
+        assert_eq!(err.message, "hexadecimal escape sequence out of range");
+    }
+}
+
+#[test]
 fn trailing_backslash_reports_unterminated_escape_sequence() {
     for source in ["'\\", "\"abc\\"] {
         let err = lex_with_struct(source).expect_err("lexing should fail");

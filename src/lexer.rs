@@ -296,6 +296,47 @@ impl<'a> Lexer<'a> {
         })
     }
 
+    fn lex_octal_escape(&mut self, first: char, start: usize) -> Result<u8, LexError> {
+        let mut acc = first
+            .to_digit(8)
+            .expect("first character must be an octal digit");
+
+        for _ in 0..2 {
+            if let Some(val) = self.peek().and_then(|c| c.to_digit(8)) {
+                self.advance();
+                acc = acc * 8 + val;
+            } else {
+                break;
+            }
+        }
+
+        u8::try_from(acc).map_err(|_| self.error(start, "octal escape sequence out of range"))
+    }
+
+    fn lex_hex_escape(&mut self, start: usize) -> Result<u8, LexError> {
+        let mut acc = 0u8;
+
+        if let Some(val) = self.peek().and_then(|c| c.to_digit(16)) {
+            self.advance();
+            acc += u8::try_from(val).expect("a single hexadecimal digit always fits in a byte");
+        } else {
+            return Err(self.error(
+                start,
+                "hexadecimal escape sequence requires at least one digit",
+            ));
+        }
+
+        while let Some(val) = self.peek().and_then(|c| c.to_digit(16)) {
+            self.advance();
+            let wider = u32::from(acc) * 16 + val;
+
+            acc = u8::try_from(wider)
+                .map_err(|_| self.error(start, "hexadecimal escape sequence out of range"))?;
+        }
+
+        Ok(acc)
+    }
+
     fn lex_escape_sequence(&mut self) -> Result<u8, LexError> {
         let start = self.offset;
         self.advance();
@@ -308,7 +349,6 @@ impl<'a> Lexer<'a> {
             'n' => b'\n',
             't' => b'\t',
             'r' => b'\r',
-            '0' => b'\0',
             '\'' => b'\'',
             '"' => b'"',
             '\\' => b'\\',
@@ -317,6 +357,8 @@ impl<'a> Lexer<'a> {
             'v' => b'\x0B',
             'f' => b'\x0C',
             '?' => b'?',
+            '0'..='7' => self.lex_octal_escape(escaped, start)?,
+            'x' => self.lex_hex_escape(start)?,
             c => {
                 return Err(self.error(start, &format!("unknown escape sequence '\\{c}'")));
             }

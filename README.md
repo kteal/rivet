@@ -131,8 +131,7 @@ Lexing and preprocessing:
 - [x] string literal preprocessing tokens for quoted include paths
 - [x] file-aware token spans with `SourceMap` / `FileId`
 - [x] byte-backed string literal tokens
-- [x] all simple C escape sequences and `\0` in character constants and string literals
-- [ ] general octal and hexadecimal escapes such as `\101` and `\x41`
+- [x] simple, octal, and hexadecimal escapes in character constants and string literals
 - [ ] full macro expansion semantics: hide sets, stringification, token pasting, variadics, and exact whitespace-sensitive function-like macro definition rules
 - [ ] full `#include` behavior: configurable include paths, real system headers, and macro-expanded include names
 
