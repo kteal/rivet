@@ -2,12 +2,11 @@ use std::collections::HashMap;
 
 use crate::ast::{
     BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDecl, FunctionDef, GlobalDecl, Initializer,
-    IntLiteralBase, IntLiteralSuffix, Linkage, LocalDecl, MemberAccessKind, Param, ParamDecl,
-    Program, Statement, Typedef, UnaryOp,
+    IntLiteralBase, IntLiteralSuffix, Linkage, LocalDecl, MemberAccessKind, ParamDecl,
+    ParsedStructField, ParsedType, Program, Statement, Typedef, UnaryOp,
 };
 use crate::lexer::{Token, TokenKind};
 use crate::source::Span;
-use crate::types::{FunctionType, StructField, Type};
 
 const MULTIPLICATIVE_OPS: &[(TokenKind, BinaryOp)] = &[
     (TokenKind::Star, BinaryOp::Multiply),
@@ -71,6 +70,13 @@ struct DeclSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeclarationContext {
+    Ordinary,
+    Typedef,
+    StructField,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StorageClass {
     Typedef,
     Static,
@@ -88,8 +94,8 @@ enum TypeSpecifier {
     Bool,
     TypedefName(String),
     Void,
-    Struct(Type),
-    Enum(Type),
+    Struct(ParsedType),
+    Enum(ParsedType),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,12 +198,16 @@ struct Declarator {
     kind: DeclaratorKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RawParam {
-    pub ty: Type,
-    pub ty_span: Span,
-    pub name: Option<String>,
-    pub name_span: Option<Span>,
+impl Declarator {
+    fn name(&self) -> (&str, Span) {
+        match &self.kind {
+            DeclaratorKind::Name { name, name_span } => (name, *name_span),
+            DeclaratorKind::Pointer(inner)
+            | DeclaratorKind::Array { inner, .. }
+            | DeclaratorKind::Function { inner, .. }
+            | DeclaratorKind::Grouped(inner) => inner.name(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,11 +219,11 @@ enum DeclaratorKind {
     Pointer(Box<Declarator>),
     Array {
         inner: Box<Declarator>,
-        len: Option<usize>,
+        len: Option<Box<Expr>>,
     },
     Function {
         inner: Box<Declarator>,
-        params: Vec<RawParam>,
+        params: Vec<ParamDecl>,
     },
     Grouped(Box<Declarator>),
 }
@@ -221,21 +231,21 @@ enum DeclaratorKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LoweredDeclarator {
     Object {
-        ty: Type,
+        ty: ParsedType,
         name: String,
         name_span: Span,
     },
     Function {
-        return_type: Type,
+        return_type: ParsedType,
         name: String,
         name_span: Span,
-        params: Vec<RawParam>,
+        params: Vec<ParamDecl>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParserOrdinarySymbol {
-    Typedef(Type),
+    Typedef,
     ObjectName,
 }
 
@@ -309,29 +319,6 @@ impl Parser {
         }
     }
 
-    fn expect_int_literal(
-        &mut self,
-    ) -> Result<(u64, IntLiteralSuffix, IntLiteralBase, Span), ParseError> {
-        let token = self.advance();
-
-        match token {
-            Token {
-                kind:
-                    TokenKind::IntLiteral {
-                        value,
-                        suffix,
-                        base,
-                    },
-                span,
-            } => Ok((value, suffix, base, span)),
-
-            token => Err(ParseError {
-                message: format!("expected integer literal token, got '{:?}'", token.kind),
-                span: token.span,
-            }),
-        }
-    }
-
     fn enter_scope(&mut self) {
         self.scopes.push(HashMap::new());
     }
@@ -365,18 +352,11 @@ impl Parser {
     fn is_typedef_name(&self, name: &str) -> bool {
         matches!(
             self.lookup_ordinary(name),
-            Some(ParserOrdinarySymbol::Typedef(_))
+            Some(ParserOrdinarySymbol::Typedef)
         )
     }
 
-    fn lookup_typedef(&self, name: &str) -> Option<&Type> {
-        match self.lookup_ordinary(name) {
-            Some(ParserOrdinarySymbol::Typedef(ty)) => Some(ty),
-            Some(ParserOrdinarySymbol::ObjectName) | None => None,
-        }
-    }
-
-    fn declare_typedef(&mut self, name: &str, ty: &Type, span: Span) -> Result<(), ParseError> {
+    fn declare_typedef(&mut self, name: &str, span: Span) -> Result<(), ParseError> {
         if self.current_scope().get(name).is_some() {
             Err(ParseError {
                 message: format!("duplicate typedef with name '{name}'"),
@@ -384,14 +364,14 @@ impl Parser {
             })
         } else {
             self.current_scope_mut()
-                .insert(name.to_string(), ParserOrdinarySymbol::Typedef(ty.clone()));
+                .insert(name.to_string(), ParserOrdinarySymbol::Typedef);
             Ok(())
         }
     }
 
     fn declare_object_name(&mut self, name: &str, span: Span) -> Result<(), ParseError> {
         match self.current_scope().get(name) {
-            Some(ParserOrdinarySymbol::Typedef(_)) => Err(ParseError {
+            Some(ParserOrdinarySymbol::Typedef) => Err(ParseError {
                 message: format!("duplicate ordinary identifier '{name}'"),
                 span,
             }),
@@ -462,8 +442,9 @@ impl Parser {
         let (spec, spec_span) = self.parse_decl_spec()?;
 
         if self.peek_kind() == &TokenKind::Semicolon {
-            let declaration = self.parse_declaration_after_spec(spec, spec_span)?;
-            let ty = self.lower_decl_spec(&declaration.spec, declaration.spec_span)?;
+            let declaration =
+                self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::Ordinary)?;
+            let ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
             return Ok(vec![ExternalDecl::TypeDecl {
                 ty,
                 span: declaration.spec_span,
@@ -471,9 +452,9 @@ impl Parser {
         }
 
         if spec.storage_class == Some(StorageClass::Typedef) {
-            let declaration = self.parse_declaration_after_spec(spec, spec_span)?;
-            return Ok(self
-                .parse_typedefs_from_declaration(declaration)?
+            let declaration =
+                self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::Typedef)?;
+            return Ok(Self::parse_typedefs_from_declaration(declaration)?
                 .into_iter()
                 .map(ExternalDecl::Typedef)
                 .collect());
@@ -484,7 +465,7 @@ impl Parser {
             Some(StorageClass::Extern) | None => Linkage::External,
             Some(StorageClass::Typedef) => unreachable!("typedef should have been handled"),
         };
-        let base_ty = self.lower_decl_spec(&spec, spec_span)?;
+        let base_ty = Self::lower_decl_spec(&spec, spec_span)?;
         let declarator = self.parse_declarator()?;
         let lowered = Self::lower_declarator(&base_ty, &declarator)?;
 
@@ -501,19 +482,17 @@ impl Parser {
                         return_type,
                         name,
                         name_span,
-                        params: params.into_iter().map(raw_param_to_decl).collect(),
+                        params,
                         linkage,
                     })])
                 }
                 TokenKind::LBrace => {
                     self.expect(&TokenKind::LBrace)?;
-                    let params = params
-                        .into_iter()
-                        .map(raw_param_to_def)
-                        .collect::<Result<Vec<_>, _>>()?;
                     let body = self.parse_in_scope(|parser| {
                         for param in &params {
-                            parser.declare_object_name(&param.name, param.name_span)?;
+                            if let (Some(name), Some(name_span)) = (&param.name, param.name_span) {
+                                parser.declare_object_name(name, name_span)?;
+                            }
                         }
 
                         let mut body = vec![];
@@ -582,7 +561,6 @@ impl Parser {
     }
 
     fn parse_typedefs_from_declaration(
-        &mut self,
         declaration: Declaration,
     ) -> Result<Vec<Typedef>, ParseError> {
         let mut typedefs = vec![];
@@ -592,7 +570,7 @@ impl Parser {
                 span: declaration.spec_span,
             });
         }
-        let base_ty = self.lower_decl_spec(&declaration.spec, declaration.spec_span)?;
+        let base_ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
         for init_declarator in declaration.declarators {
             if init_declarator.initializer.is_some() {
                 return Err(ParseError {
@@ -606,13 +584,6 @@ impl Parser {
                     name,
                     name_span,
                 } => {
-                    if self.is_typedef_name(&name) {
-                        return Err(ParseError {
-                            message: format!("duplicate typedef with name '{name}'"),
-                            span: name_span,
-                        });
-                    }
-                    self.declare_typedef(&name, &ty, name_span)?;
                     typedefs.push(Typedef {
                         name,
                         name_span,
@@ -662,20 +633,21 @@ impl Parser {
             )
     }
 
-    fn parse_specifier_type(&mut self) -> Result<Type, ParseError> {
+    fn parse_specifier_type(&mut self) -> Result<ParsedType, ParseError> {
         let (spec, span) = self.parse_decl_spec()?;
-        self.lower_decl_spec(&spec, span)
+        Self::lower_decl_spec(&spec, span)
     }
 
-    fn parse_type_name(&mut self) -> Result<Type, ParseError> {
+    fn parse_type_name(&mut self) -> Result<ParsedType, ParseError> {
         let base = self.parse_specifier_type()?;
         self.parse_abstract_pointer_type(&base)
     }
 
-    fn parse_struct_field_decl(&mut self) -> Result<Vec<StructField>, ParseError> {
+    fn parse_struct_field_decl(&mut self) -> Result<Vec<ParsedStructField>, ParseError> {
         let (spec, spec_span) = self.parse_decl_spec()?;
-        let base_ty = self.lower_decl_spec(&spec, spec_span)?;
-        let declaration = self.parse_declaration_after_spec(spec, spec_span)?;
+        let base_ty = Self::lower_decl_spec(&spec, spec_span)?;
+        let declaration =
+            self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::StructField)?;
 
         let mut fields = vec![];
 
@@ -693,13 +665,7 @@ impl Parser {
                             span: name_span,
                         });
                     }
-                    if !ty.is_object_type() {
-                        return Err(ParseError {
-                            message: format!("struct field cannot have non-object type '{ty}'"),
-                            span: name_span,
-                        });
-                    }
-                    fields.push(StructField {
+                    fields.push(ParsedStructField {
                         name,
                         ty,
                         span: name_span,
@@ -716,7 +682,7 @@ impl Parser {
         Ok(fields)
     }
 
-    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<StructField>, ParseError> {
+    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<ParsedStructField>, ParseError> {
         let mut fields = vec![];
 
         while self.peek_kind() != &TokenKind::RBrace {
@@ -740,7 +706,10 @@ impl Parser {
             TokenKind::LBrace => {
                 self.expect(&TokenKind::LBrace)?;
                 let fields = self.parse_struct_fields_after_lbrace()?;
-                Ok(TypeSpecifier::Struct(Type::Struct { fields }))
+                Ok(TypeSpecifier::Struct(ParsedType::Struct {
+                    name: None,
+                    fields: Some(fields),
+                }))
             }
             TokenKind::Ident(_) => {
                 let (name, _) = self.expect_ident()?;
@@ -748,13 +717,13 @@ impl Parser {
                 if self.peek_kind() == &TokenKind::LBrace {
                     self.expect(&TokenKind::LBrace)?;
                     let fields = self.parse_struct_fields_after_lbrace()?;
-                    return Ok(TypeSpecifier::Struct(Type::StructTag {
-                        name,
+                    return Ok(TypeSpecifier::Struct(ParsedType::Struct {
+                        name: Some(name),
                         fields: Some(fields),
                     }));
                 }
-                Ok(TypeSpecifier::Struct(Type::StructTag {
-                    name,
+                Ok(TypeSpecifier::Struct(ParsedType::Struct {
+                    name: Some(name),
                     fields: None,
                 }))
             }
@@ -817,14 +786,14 @@ impl Parser {
         if self.peek_kind() == &TokenKind::LBrace {
             self.expect(&TokenKind::LBrace)?;
             let enumerators = self.parse_enumerators_after_lbrace()?;
-            return Ok(TypeSpecifier::Enum(Type::Enum {
+            return Ok(TypeSpecifier::Enum(ParsedType::Enum {
                 name: name.map(|(name, _)| name),
                 enumerators: Some(enumerators),
             }));
         }
 
         if let Some((name, _)) = name {
-            return Ok(TypeSpecifier::Enum(Type::Enum {
+            return Ok(TypeSpecifier::Enum(ParsedType::Enum {
                 name: Some(name),
                 enumerators: None,
             }));
@@ -1000,7 +969,7 @@ impl Parser {
         Ok((spec, start))
     }
 
-    fn lower_decl_spec(&self, spec: &DeclSpec, span: Span) -> Result<Type, ParseError> {
+    fn lower_decl_spec(spec: &DeclSpec, span: Span) -> Result<ParsedType, ParseError> {
         let mut typedef_name = None;
         let mut type_spec = TypeSpec::default();
         let mut struct_ty = None;
@@ -1073,19 +1042,16 @@ impl Parser {
                 });
             }
 
-            return self
-                .lookup_typedef(name)
-                .cloned()
-                .ok_or_else(|| ParseError {
-                    message: format!("unknown typedef name '{name}'"),
-                    span: name_span,
-                });
+            return Ok(ParsedType::TypedefName {
+                name: name.clone(),
+                span: name_span,
+            });
         }
 
         Self::lower_type_spec(type_spec, span)
     }
 
-    fn lower_type_spec(spec: TypeSpec, span: Span) -> Result<Type, ParseError> {
+    fn lower_type_spec(spec: TypeSpec, span: Span) -> Result<ParsedType, ParseError> {
         match (spec.base_type, spec.signedness, spec.type_width) {
             // no type specified
             (None, None, None) => Err(ParseError {
@@ -1094,30 +1060,36 @@ impl Parser {
             }),
 
             // int, signed, signed int
-            (None | Some(BaseType::Int), None | Some(Signedness::Signed), None) => Ok(Type::Int),
+            (None | Some(BaseType::Int), None | Some(Signedness::Signed), None) => {
+                Ok(ParsedType::Int)
+            }
 
             // unsigned, unsigned int
-            (None | Some(BaseType::Int), Some(Signedness::Unsigned), None) => Ok(Type::UnsignedInt),
+            (None | Some(BaseType::Int), Some(Signedness::Unsigned), None) => {
+                Ok(ParsedType::UnsignedInt)
+            }
 
             // char
-            (Some(BaseType::Char), None, None) => Ok(Type::Char),
+            (Some(BaseType::Char), None, None) => Ok(ParsedType::Char),
 
             // unsigned char
-            (Some(BaseType::Char), Some(Signedness::Unsigned), None) => Ok(Type::UnsignedChar),
+            (Some(BaseType::Char), Some(Signedness::Unsigned), None) => {
+                Ok(ParsedType::UnsignedChar)
+            }
 
             // signed char
-            (Some(BaseType::Char), Some(Signedness::Signed), None) => Ok(Type::SignedChar),
+            (Some(BaseType::Char), Some(Signedness::Signed), None) => Ok(ParsedType::SignedChar),
 
             // short, short int, signed short, signed short int
             (
                 None | Some(BaseType::Int),
                 None | Some(Signedness::Signed),
                 Some(TypeWidth::Short),
-            ) => Ok(Type::Short),
+            ) => Ok(ParsedType::Short),
 
             // unsigned short, unsigned short int
             (None | Some(BaseType::Int), Some(Signedness::Unsigned), Some(TypeWidth::Short)) => {
-                Ok(Type::UnsignedShort)
+                Ok(ParsedType::UnsignedShort)
             }
 
             // long, long int, signed long, signed long int
@@ -1125,18 +1097,18 @@ impl Parser {
                 None | Some(BaseType::Int),
                 None | Some(Signedness::Signed),
                 Some(TypeWidth::Long),
-            ) => Ok(Type::Long),
+            ) => Ok(ParsedType::Long),
 
             // unsigned long, unsigned long int
             (None | Some(BaseType::Int), Some(Signedness::Unsigned), Some(TypeWidth::Long)) => {
-                Ok(Type::UnsignedLong)
+                Ok(ParsedType::UnsignedLong)
             }
 
             // void
-            (Some(BaseType::Void), None, None) => Ok(Type::Void),
+            (Some(BaseType::Void), None, None) => Ok(ParsedType::Void),
 
             // bool
-            (Some(BaseType::Bool), None, None) => Ok(Type::Bool),
+            (Some(BaseType::Bool), None, None) => Ok(ParsedType::Bool),
 
             _ => Err(ParseError {
                 message: "unsupported or invalid type specifier combination".to_string(),
@@ -1147,13 +1119,19 @@ impl Parser {
 
     fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
         let (spec, spec_span) = self.parse_decl_spec()?;
-        self.parse_declaration_after_spec(spec, spec_span)
+        let decl_context = if spec.storage_class == Some(StorageClass::Typedef) {
+            DeclarationContext::Typedef
+        } else {
+            DeclarationContext::Ordinary
+        };
+        self.parse_declaration_after_spec(spec, spec_span, decl_context)
     }
 
     fn parse_declaration_after_spec(
         &mut self,
         spec: DeclSpec,
         spec_span: Span,
+        decl_context: DeclarationContext,
     ) -> Result<Declaration, ParseError> {
         if self.peek_kind() == &TokenKind::Semicolon {
             if !Self::allows_empty_declarators(&spec) {
@@ -1172,11 +1150,11 @@ impl Parser {
             });
         }
 
-        let mut declarators = vec![self.parse_init_declarator()?];
+        let mut declarators = vec![self.parse_init_declarator(decl_context)?];
 
         while self.peek_kind() == &TokenKind::Comma {
             self.expect(&TokenKind::Comma)?;
-            declarators.push(self.parse_init_declarator()?);
+            declarators.push(self.parse_init_declarator(decl_context)?);
         }
 
         self.expect(&TokenKind::Semicolon)?;
@@ -1188,8 +1166,18 @@ impl Parser {
         })
     }
 
-    fn parse_init_declarator(&mut self) -> Result<InitDeclarator, ParseError> {
+    fn parse_init_declarator(
+        &mut self,
+        decl_context: DeclarationContext,
+    ) -> Result<InitDeclarator, ParseError> {
         let declarator = self.parse_declarator()?;
+        let (name, name_span) = declarator.name();
+
+        match decl_context {
+            DeclarationContext::Ordinary => self.declare_object_name(name, name_span)?,
+            DeclarationContext::Typedef => self.declare_typedef(name, name_span)?,
+            DeclarationContext::StructField => (),
+        }
 
         let initializer = if self.peek_kind() == &TokenKind::Equal {
             self.expect(&TokenKind::Equal)?;
@@ -1264,16 +1252,7 @@ impl Parser {
                     let len = if self.peek_kind() == &TokenKind::RBracket {
                         None
                     } else {
-                        let (len, _, _, len_span) = self.expect_int_literal()?;
-
-                        // Don't allow array length <1
-                        if len < 1 {
-                            return Err(ParseError {
-                                message: format!("array size must be greater than 0, got '{len}'"),
-                                span: len_span,
-                            });
-                        }
-                        Some(usize::try_from(len).expect("u64 cannot be converted to usize"))
+                        Some(Box::new(self.parse_assignment()?))
                     };
 
                     self.expect(&TokenKind::RBracket)?;
@@ -1294,24 +1273,11 @@ impl Parser {
                         self.expect(&TokenKind::KwVoid)?;
                         vec![]
                     } else {
-                        let params = self.parse_comma_separated_until_terminator(
-                            Self::parse_raw_param,
+                        self.parse_comma_separated_until_terminator(
+                            Self::parse_param_decl,
                             &TokenKind::RParen,
                             false,
-                        )?;
-
-                        params.iter().try_for_each(|p| {
-                            if matches!(p.ty, Type::Void) {
-                                Err(ParseError {
-                                    message: "cannot have 'void' parameter type".to_string(),
-                                    span: p.ty_span,
-                                })
-                            } else {
-                                Ok(())
-                            }
-                        })?;
-
-                        params
+                        )?
                     };
 
                     self.expect(&TokenKind::RParen)?;
@@ -1331,7 +1297,7 @@ impl Parser {
     }
 
     fn lower_declarator(
-        base_type: &Type,
+        base_type: &ParsedType,
         declarator: &Declarator,
     ) -> Result<LoweredDeclarator, ParseError> {
         match &declarator.kind {
@@ -1341,55 +1307,31 @@ impl Parser {
                 name_span: *name_span,
             }),
             DeclaratorKind::Pointer(inner) => {
-                Self::lower_declarator(&Type::Pointer(Box::new(base_type.clone())), inner)
+                Self::lower_declarator(&ParsedType::Pointer(Box::new(base_type.clone())), inner)
             }
             DeclaratorKind::Array { inner, len } => match inner.as_ref() {
                 Declarator {
                     kind: DeclaratorKind::Grouped(grouped_inner),
-                } => len.as_ref().map_or_else(
-                    || {
-                        Self::lower_declarator(
-                            &Type::IncompleteArray {
-                                element: Box::new(base_type.clone()),
-                            },
-                            grouped_inner,
-                        )
+                } => Self::lower_declarator(
+                    &ParsedType::Array {
+                        element: Box::new(base_type.clone()),
+                        len: len.clone(),
                     },
-                    |len| {
-                        Self::lower_declarator(
-                            &Type::Array {
-                                element: Box::new(base_type.clone()),
-                                len: *len,
-                            },
-                            grouped_inner,
-                        )
-                    },
+                    grouped_inner,
                 ),
                 _ => match Self::lower_declarator(base_type, inner)? {
                     LoweredDeclarator::Object {
                         ty,
                         name,
                         name_span,
-                    } => {
-                        if let Some(len) = len {
-                            Ok(LoweredDeclarator::Object {
-                                ty: Type::Array {
-                                    element: Box::new(ty),
-                                    len: *len,
-                                },
-                                name,
-                                name_span,
-                            })
-                        } else {
-                            Ok(LoweredDeclarator::Object {
-                                ty: Type::IncompleteArray {
-                                    element: Box::new(ty),
-                                },
-                                name,
-                                name_span,
-                            })
-                        }
-                    }
+                    } => Ok(LoweredDeclarator::Object {
+                        ty: ParsedType::Array {
+                            element: Box::new(ty),
+                            len: len.clone(),
+                        },
+                        name,
+                        name_span,
+                    }),
                     LoweredDeclarator::Function { name_span, .. } => Err(ParseError {
                         message: "function returning array is unsupported".to_string(),
                         span: name_span,
@@ -1400,10 +1342,10 @@ impl Parser {
                 Declarator {
                     kind: DeclaratorKind::Grouped(grouped_inner),
                 } => {
-                    let function_ty = Type::Function(Box::new(FunctionType {
+                    let function_ty = ParsedType::Function {
                         return_type: Box::new(base_type.clone()),
-                        params: params.iter().map(|param| param.ty.clone()).collect(),
-                    }));
+                        params: params.clone(),
+                    };
                     Self::lower_declarator(&function_ty, grouped_inner)
                 }
                 _ => match Self::lower_declarator(base_type, inner)? {
@@ -1427,11 +1369,11 @@ impl Parser {
         }
     }
 
-    fn parse_raw_param(&mut self) -> Result<RawParam, ParseError> {
+    fn parse_param_decl(&mut self) -> Result<ParamDecl, ParseError> {
         let (spec, ty_span) = self.parse_decl_spec()?;
-        let ty = self.lower_decl_spec(&spec, ty_span)?;
+        let ty = Self::lower_decl_spec(&spec, ty_span)?;
         if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::RParen) {
-            Ok(RawParam {
+            Ok(ParamDecl {
                 ty,
                 ty_span,
                 name: None,
@@ -1440,7 +1382,7 @@ impl Parser {
         } else if matches!(self.peek_kind(), TokenKind::Star) {
             let ty = self.parse_abstract_pointer_type(&ty)?;
             match self.peek_kind() {
-                TokenKind::Comma | TokenKind::RParen => Ok(RawParam {
+                TokenKind::Comma | TokenKind::RParen => Ok(ParamDecl {
                     ty,
                     ty_span,
                     name: None,
@@ -1448,7 +1390,7 @@ impl Parser {
                 }),
                 TokenKind::Ident(_) => {
                     let (name, name_span) = self.expect_ident()?;
-                    Ok(RawParam {
+                    Ok(ParamDecl {
                         ty,
                         ty_span,
                         name: Some(name),
@@ -1473,7 +1415,7 @@ impl Parser {
                     ty,
                     name,
                     name_span,
-                } => Ok(RawParam {
+                } => Ok(ParamDecl {
                     ty,
                     ty_span,
                     name: Some(name),
@@ -1487,12 +1429,12 @@ impl Parser {
         }
     }
 
-    fn parse_abstract_pointer_type(&mut self, base: &Type) -> Result<Type, ParseError> {
+    fn parse_abstract_pointer_type(&mut self, base: &ParsedType) -> Result<ParsedType, ParseError> {
         let mut ty = base.clone();
 
         while self.peek_kind() == &TokenKind::Star {
             self.expect(&TokenKind::Star)?;
-            ty = Type::Pointer(Box::new(ty));
+            ty = ParsedType::Pointer(Box::new(ty));
         }
 
         Ok(ty)
@@ -1856,37 +1798,13 @@ impl Parser {
 
     fn parse_decl_statement(&mut self) -> Result<Statement, ParseError> {
         let declaration = self.parse_declaration()?;
-        let base_ty = self.lower_decl_spec(&declaration.spec, declaration.spec_span)?;
 
         if declaration.spec.storage_class == Some(StorageClass::Typedef) {
-            for init_declarator in declaration.declarators {
-                if init_declarator.initializer.is_some() {
-                    return Err(ParseError {
-                        message: "typedef declarator cannot have an initializer".to_string(),
-                        span: declaration.spec_span,
-                    });
-                }
-
-                match Self::lower_declarator(&base_ty, &init_declarator.declarator)? {
-                    LoweredDeclarator::Object {
-                        ty,
-                        name,
-                        name_span,
-                    } => {
-                        self.declare_typedef(&name, &ty, name_span)?;
-                    }
-                    LoweredDeclarator::Function { name_span, .. } => {
-                        return Err(ParseError {
-                            message: "function typedefs are not supported".to_string(),
-                            span: name_span,
-                        });
-                    }
-                }
-            }
-
-            return Ok(Statement::Empty);
+            let typedefs = Self::parse_typedefs_from_declaration(declaration)?;
+            return Ok(Statement::Typedef(typedefs));
         }
 
+        let base_ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
         if declaration.spec.storage_class.is_some() {
             return Err(ParseError {
                 message: "storage class is not supported in local declarations".to_string(),
@@ -1901,7 +1819,6 @@ impl Parser {
                     name,
                     name_span,
                 } => {
-                    self.declare_object_name(&name, name_span)?;
                     declarators.push(LocalDecl {
                         ty,
                         name,
@@ -2126,31 +2043,4 @@ impl Parser {
 pub fn parse(tokens: Vec<Token>) -> Result<Program, ParseError> {
     let mut parser = Parser::new(tokens);
     parser.parse_program()
-}
-
-fn raw_param_to_decl(raw: RawParam) -> ParamDecl {
-    ParamDecl {
-        ty: raw.ty,
-        name: raw.name,
-        name_span: raw.name_span,
-    }
-}
-
-fn raw_param_to_def(raw: RawParam) -> Result<Param, ParseError> {
-    let Some(name) = raw.name else {
-        return Err(ParseError {
-            message: "expected parameter name in function definition".to_string(),
-            span: raw.ty_span,
-        });
-    };
-
-    let Some(name_span) = raw.name_span else {
-        unreachable!("parameter name and span should be present together");
-    };
-
-    Ok(Param {
-        ty: raw.ty,
-        name,
-        name_span,
-    })
 }

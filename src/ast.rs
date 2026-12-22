@@ -1,5 +1,4 @@
 use crate::source::Span;
-use crate::types::Type;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
@@ -13,14 +12,14 @@ pub enum ExternalDecl {
     FunctionDef(FunctionDef),
     Typedef(Typedef),
     Global(GlobalDecl),
-    TypeDecl { ty: Type, span: Span },
+    TypeDecl { ty: ParsedType, span: Span },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Typedef {
     pub name: String,
     pub name_span: Span,
-    pub ty: Type,
+    pub ty: ParsedType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,17 +30,17 @@ pub enum Linkage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDef {
-    pub return_type: Type,
+    pub return_type: ParsedType,
     pub name: String,
     pub name_span: Span,
-    pub params: Vec<Param>,
+    pub params: Vec<ParamDecl>,
     pub body: Vec<Statement>,
     pub linkage: Linkage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDecl {
-    pub return_type: Type,
+    pub return_type: ParsedType,
     pub name: String,
     pub name_span: Span,
     pub params: Vec<ParamDecl>,
@@ -50,7 +49,7 @@ pub struct FunctionDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobalDecl {
-    pub ty: Type,
+    pub ty: ParsedType,
     pub name: String,
     pub name_span: Span,
     pub init: Option<Initializer>,
@@ -59,21 +58,15 @@ pub struct GlobalDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamDecl {
-    pub ty: Type,
+    pub ty: ParsedType,
+    pub ty_span: Span,
     pub name: Option<String>,
     pub name_span: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Param {
-    pub ty: Type,
-    pub name: String,
-    pub name_span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalDecl {
-    pub ty: Type,
+    pub ty: ParsedType,
     pub name: String,
     pub name_span: Span,
     pub init: Option<Initializer>,
@@ -135,6 +128,7 @@ pub enum Statement {
         body: Box<Self>,
         span: Span,
     },
+    Typedef(Vec<Typedef>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,12 +204,12 @@ pub enum Expr {
         span: Span,
     },
     Cast {
-        ty: Type,
+        ty: ParsedType,
         expr: Box<Self>,
         span: Span,
     },
     SizeOfType {
-        ty: Type,
+        ty: ParsedType,
         span: Span,
     },
     SizeOfExpr {
@@ -368,4 +362,47 @@ impl IntLiteralBase {
             Self::Hex => 16,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedStructField {
+    pub name: String,
+    pub ty: ParsedType,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParsedType {
+    Int,
+    UnsignedInt,
+    Char,
+    SignedChar,
+    UnsignedChar,
+    Long,
+    UnsignedLong,
+    Short,
+    UnsignedShort,
+    Bool,
+    Void,
+    Pointer(Box<Self>),
+    Array {
+        element: Box<Self>,
+        len: Option<Box<Expr>>,
+    },
+    TypedefName {
+        name: String,
+        span: Span,
+    },
+    Function {
+        return_type: Box<Self>,
+        params: Vec<ParamDecl>,
+    },
+    Struct {
+        name: Option<String>,
+        fields: Option<Vec<ParsedStructField>>,
+    },
+    Enum {
+        name: Option<String>,
+        enumerators: Option<Vec<Enumerator>>,
+    },
 }

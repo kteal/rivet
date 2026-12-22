@@ -1,8 +1,10 @@
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
-    IntLiteralSuffix, Linkage, MemberAccessKind, Program, Statement, UnaryOp,
+    IntLiteralSuffix, Linkage, MemberAccessKind, ParamDecl, ParsedStructField, ParsedType, Program,
+    Statement, UnaryOp,
 };
 use crate::source::Span;
 use crate::types::{FunctionType, StructField, Type, format_type_list};
@@ -81,12 +83,14 @@ enum GlobalOrdinarySymbol {
     GlobalObject(GlobalSymbol),
     Function(FunctionInfo),
     EnumConstant(i64),
+    Typedef(Type),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LocalOrdinarySymbol {
     Object(LocalSymbol),
     EnumConstant(i64),
+    Typedef(Type),
 }
 
 impl ObjectSymbol {
@@ -105,7 +109,7 @@ impl ObjectSymbol {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 struct StructTag {
     fields: Option<Vec<StructField>>,
 }
@@ -286,29 +290,33 @@ impl Checker {
         Ok(symbol)
     }
 
+    fn lookup_local(&self, name: &str) -> Option<&LocalOrdinarySymbol> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
     fn resolve_object(&self, name: &str, span: Span) -> Result<ObjectSymbol, SemanticError> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(LocalOrdinarySymbol::Object(local)) = scope.get(name) {
-                return Ok(ObjectSymbol::Local(local.clone()));
-            }
-        }
-        match self.global_symbols.get(name) {
-            Some(GlobalOrdinarySymbol::GlobalObject(global)) => {
-                Ok(ObjectSymbol::Global(global.clone()))
-            }
-            Some(GlobalOrdinarySymbol::Function(_) | GlobalOrdinarySymbol::EnumConstant(_))
-            | None => Err(SemanticError {
-                message: format!("undeclared variable '{name}'"),
+        match self.lookup_local(name) {
+            Some(LocalOrdinarySymbol::Object(local)) => Ok(ObjectSymbol::Local(local.clone())),
+            Some(_) => Err(SemanticError {
+                message: format!("'{name}' is not an object"),
                 span,
             }),
+            None => match self.global_symbols.get(name) {
+                Some(GlobalOrdinarySymbol::GlobalObject(global)) => {
+                    Ok(ObjectSymbol::Global(global.clone()))
+                }
+                _ => Err(SemanticError {
+                    message: format!("undeclared variable '{name}'"),
+                    span,
+                }),
+            },
         }
     }
 
     fn resolve_global_object(&self, name: &str, span: Span) -> Result<GlobalSymbol, SemanticError> {
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(global)) => Ok(global.clone()),
-            Some(GlobalOrdinarySymbol::Function(_) | GlobalOrdinarySymbol::EnumConstant(_))
-            | None => Err(SemanticError {
+            _ => Err(SemanticError {
                 message: format!("undeclared global variable '{name}'"),
                 span,
             }),
@@ -318,8 +326,7 @@ impl Checker {
     fn resolve_function(&self, name: &str, span: Span) -> Result<&FunctionInfo, SemanticError> {
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::Function(function)) => Ok(function),
-            Some(GlobalOrdinarySymbol::GlobalObject(_) | GlobalOrdinarySymbol::EnumConstant(_))
-            | None => Err(SemanticError {
+            _ => Err(SemanticError {
                 message: format!("undeclared function '{name}'"),
                 span,
             }),
@@ -327,18 +334,17 @@ impl Checker {
     }
 
     fn resolve_enum_constant(&self, name: &str) -> Option<i64> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(LocalOrdinarySymbol::EnumConstant(value)) = scope.get(name) {
-                return Some(*value);
-            }
+        match self.lookup_local(name) {
+            Some(LocalOrdinarySymbol::EnumConstant(value)) => Some(*value),
+            Some(_) => None,
+            None => match self.global_symbols.get(name) {
+                Some(GlobalOrdinarySymbol::EnumConstant(value)) => Some(*value),
+                _ => None,
+            },
         }
-        if let Some(GlobalOrdinarySymbol::EnumConstant(value)) = self.global_symbols.get(name) {
-            return Some(*value);
-        }
-        None
     }
 
-    fn eval_integer_constant_expr(&self, expr: &Expr) -> Result<i64, SemanticError> {
+    fn eval_integer_constant_expr(&mut self, expr: &Expr) -> Result<i64, SemanticError> {
         let typed_expr = self.check_expr(expr)?;
         Self::eval_typed_integer_constant_expr(&typed_expr)
     }
@@ -386,73 +392,22 @@ impl Checker {
         Ok(resolved)
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn resolve_type_tags(&mut self, ty: &Type, span: Span) -> Result<Type, SemanticError> {
-        match ty {
-            Type::StructTag { name, fields: None } => match self.struct_tags.get(name) {
-                Some(StructTag {
-                    fields: Some(known_fields),
-                }) => Ok(Type::StructTag {
-                    name: name.clone(),
-                    fields: Some(known_fields.clone()),
-                }),
-                Some(StructTag { fields: None }) => Ok(ty.clone()),
-                None => {
-                    self.struct_tags
-                        .insert(name.clone(), StructTag { fields: None });
-                    Ok(ty.clone())
-                }
-            },
-            Type::StructTag {
-                name,
-                fields: Some(fields),
-            } => {
-                let resolved_fields = fields
-                    .iter()
-                    .map(|field| {
-                        Ok(StructField {
-                            name: field.name.clone(),
-                            ty: self.resolve_type_tags(&field.ty, field.span)?,
-                            span: field.span,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
-
-                if let Some(StructTag { fields: Some(_) }) = self.struct_tags.get(name) {
-                    Err(SemanticError {
-                        message: format!("redefinition of struct '{name}'"),
-                        span,
-                    })
-                } else {
-                    self.struct_tags.insert(
-                        name.clone(),
-                        StructTag {
-                            fields: Some(resolved_fields.clone()),
-                        },
-                    );
-                    Ok(Type::StructTag {
-                        name: name.clone(),
-                        fields: Some(resolved_fields),
-                    })
-                }
-            }
-            Type::Enum {
-                name: Some(name),
-                enumerators: None,
-            } => {
-                if self.enum_tags.contains_key(name) {
-                    Ok(ty.clone())
-                } else {
-                    Err(SemanticError {
+    fn resolve_enum(
+        &mut self,
+        name: Option<&str>,
+        enumerators: Option<&[Enumerator]>,
+        span: Span,
+    ) -> Result<Type, SemanticError> {
+        match (name, enumerators) {
+            (Some(name), None) => {
+                if !self.enum_tags.contains_key(name) {
+                    return Err(SemanticError {
                         message: format!("unknown enum tag '{name}'"),
                         span,
-                    })
+                    });
                 }
             }
-            Type::Enum {
-                name,
-                enumerators: Some(enumerators),
-            } => {
+            (name, Some(enumerators)) => {
                 let resolved = self.resolve_enumerators(enumerators)?;
 
                 if let Some(name) = name {
@@ -464,58 +419,183 @@ impl Checker {
                     }
 
                     self.enum_tags.insert(
-                        name.clone(),
+                        name.to_string(),
                         EnumTag {
                             enumerators: Some(resolved),
                         },
                     );
                 }
-
-                Ok(Type::Enum {
-                    name: name.clone(),
-                    enumerators: None,
-                })
             }
-            Type::Enum {
-                name: None,
-                enumerators: None,
-            } => Err(SemanticError {
-                message: "anonymous enum must define enumerators".to_string(),
-                span,
-            }),
-            Type::Pointer(inner) => Ok(Type::Pointer(Box::new(
-                self.resolve_type_tags(inner, span)?,
-            ))),
-            Type::Array { element, len } => Ok(Type::Array {
-                element: Box::new(self.resolve_type_tags(element, span)?),
-                len: *len,
-            }),
-            Type::IncompleteArray { element } => Ok(Type::IncompleteArray {
-                element: Box::new(self.resolve_type_tags(element, span)?),
-            }),
-            Type::Function(function) => Ok(Type::Function(Box::new(FunctionType {
-                return_type: Box::new(self.resolve_type_tags(&function.return_type, span)?),
-                params: function
-                    .params
-                    .iter()
-                    .map(|param| self.resolve_type_tags(param, span))
-                    .collect::<Result<Vec<_>, _>>()?,
-            }))),
-            Type::Struct { fields } => {
-                let fields = fields
-                    .iter()
-                    .map(|field| {
-                        Ok(StructField {
-                            name: field.name.clone(),
-                            ty: self.resolve_type_tags(&field.ty, field.span)?,
-                            span: field.span,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, SemanticError>>()?;
+            _ => {
+                return Err(SemanticError {
+                    message: "anonymous enum must define enumerators".to_string(),
+                    span,
+                });
+            }
+        }
+        Ok(Type::Enum {
+            name: name.map(str::to_owned),
+            enumerators: None,
+        })
+    }
 
+    fn resolve_struct_fields(
+        &mut self,
+        fields: &[ParsedStructField],
+    ) -> Result<Vec<StructField>, SemanticError> {
+        fields
+            .iter()
+            .map(|f| {
+                let ty = self.resolve_type(&f.ty, f.span)?;
+                Self::validate_object_type(&ty, f.span)?;
+                Ok(StructField {
+                    name: f.name.clone(),
+                    ty,
+                    span: f.span,
+                })
+            })
+            .collect()
+    }
+
+    fn resolve_struct(
+        &mut self,
+        name: Option<&str>,
+        fields: Option<&[ParsedStructField]>,
+        span: Span,
+    ) -> Result<Type, SemanticError> {
+        match (name, fields) {
+            (None, Some(fields)) => {
+                let fields = self.resolve_struct_fields(fields)?;
                 Ok(Type::Struct { fields })
             }
-            _ => Ok(ty.clone()),
+            (None, None) => Err(SemanticError {
+                message: "anonymous struct must have a definition".to_string(),
+                span,
+            }),
+            (Some(name), None) => {
+                let tag = self.struct_tags.entry(name.to_owned()).or_default();
+                Ok(Type::StructTag {
+                    name: name.to_owned(),
+                    fields: tag.fields.clone(),
+                })
+            }
+            (Some(name), Some(fields)) => {
+                let fields = self.resolve_struct_fields(fields)?;
+                let tag = self.struct_tags.entry(name.to_owned()).or_default();
+                if tag.fields.is_some() {
+                    return Err(SemanticError {
+                        message: format!("redefinition of struct '{name}'"),
+                        span,
+                    });
+                }
+                tag.fields = Some(fields);
+                Ok(Type::StructTag {
+                    name: name.to_owned(),
+                    fields: tag.fields.clone(),
+                })
+            }
+        }
+    }
+
+    fn resolve_typedef(&self, name: &str, span: Span) -> Result<Type, SemanticError> {
+        match self.lookup_local(name) {
+            Some(LocalOrdinarySymbol::Typedef(ty)) => Ok(ty.clone()),
+            Some(_) => Err(SemanticError {
+                message: format!("unknown typedef '{name}'"),
+                span,
+            }),
+            None => {
+                if let Some(GlobalOrdinarySymbol::Typedef(ty)) = self.global_symbols.get(name) {
+                    Ok(ty.clone())
+                } else {
+                    Err(SemanticError {
+                        message: format!("unknown typedef '{name}'"),
+                        span,
+                    })
+                }
+            }
+        }
+    }
+
+    fn resolve_params(&mut self, params: &[ParamDecl]) -> Result<Vec<Type>, SemanticError> {
+        let mut resolved = vec![];
+        for p in params {
+            let ty = self.resolve_type(&p.ty, p.ty_span)?;
+            match ty {
+                Type::Void if p.name.is_none() && params.len() == 1 => break,
+                Type::Void => {
+                    return Err(SemanticError {
+                        message: "cannot have 'void' parameter type".to_string(),
+                        span: p.ty_span,
+                    });
+                }
+                _ => resolved.push(ty),
+            }
+        }
+        Ok(resolved)
+    }
+
+    fn resolve_type(&mut self, ty: &ParsedType, span: Span) -> Result<Type, SemanticError> {
+        match ty {
+            ParsedType::Bool => Ok(Type::Bool),
+            ParsedType::Char => Ok(Type::Char),
+            ParsedType::SignedChar => Ok(Type::SignedChar),
+            ParsedType::UnsignedChar => Ok(Type::UnsignedChar),
+            ParsedType::Short => Ok(Type::Short),
+            ParsedType::UnsignedShort => Ok(Type::UnsignedShort),
+            ParsedType::Int => Ok(Type::Int),
+            ParsedType::UnsignedInt => Ok(Type::UnsignedInt),
+            ParsedType::Long => Ok(Type::Long),
+            ParsedType::UnsignedLong => Ok(Type::UnsignedLong),
+            ParsedType::Void => Ok(Type::Void),
+            ParsedType::Pointer(inner) => {
+                Ok(Type::Pointer(Box::new(self.resolve_type(inner, span)?)))
+            }
+            ParsedType::Array { element, len } => {
+                let element_ty = self.resolve_type(element, span)?;
+
+                match len {
+                    None => Ok(Type::IncompleteArray {
+                        element: Box::new(element_ty),
+                    }),
+                    Some(expr) => {
+                        let array_len = self.eval_integer_constant_expr(expr)?;
+
+                        if array_len < 1 {
+                            return Err(SemanticError {
+                                message: format!(
+                                    "array length must be greater than 0, got '{array_len}'"
+                                ),
+                                span: expr.diagnostic_span(),
+                            });
+                        }
+                        Ok(Type::Array {
+                            element: Box::new(element_ty),
+                            len: usize::try_from(array_len)
+                                .expect("checked i64 for negative values"),
+                        })
+                    }
+                }
+            }
+            ParsedType::Function {
+                return_type,
+                params,
+            } => {
+                let resolved_return_type = self.resolve_type(return_type, span)?;
+                let resolved_params = self.resolve_params(params)?;
+
+                Ok(Type::Function(Box::new(FunctionType {
+                    return_type: Box::new(resolved_return_type),
+                    params: resolved_params,
+                })))
+            }
+            ParsedType::Enum { name, enumerators } => {
+                self.resolve_enum(name.as_deref(), enumerators.as_deref(), span)
+            }
+            ParsedType::Struct { name, fields } => {
+                self.resolve_struct(name.as_deref(), fields.as_deref(), span)
+            }
+            ParsedType::TypedefName { name, span } => self.resolve_typedef(name, *span),
         }
     }
 
@@ -523,16 +603,13 @@ impl Checker {
         &mut self,
         name: &str,
         name_span: Span,
-        return_type: &Type,
-        param_types: &[Type],
+        return_type: &ParsedType,
+        params: &[ParamDecl],
         linkage: Linkage,
         has_body: bool,
     ) -> Result<(), SemanticError> {
-        let return_type = self.resolve_type_tags(return_type, name_span)?;
-        let param_types = param_types
-            .iter()
-            .map(|ty| self.resolve_type_tags(ty, name_span))
-            .collect::<Result<Vec<_>, _>>()?;
+        let return_type = self.resolve_type(return_type, name_span)?;
+        let param_types = self.resolve_params(params)?;
         match self.global_symbols.get_mut(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
                 return Err(SemanticError {
@@ -585,6 +662,12 @@ impl Checker {
                     span: name_span,
                 });
             }
+            Some(GlobalOrdinarySymbol::Typedef(_)) => {
+                return Err(SemanticError {
+                    message: format!("function '{name}' conflicts with existing typedef"),
+                    span: name_span,
+                });
+            }
             None => {
                 // For now, limit to 8 args (no stack-passed arguments)
                 if param_types.len() > 8 {
@@ -615,10 +698,9 @@ impl Checker {
         &mut self,
         name: &str,
         span: Span,
-        ty: &Type,
+        ty: Type,
         linkage: Linkage,
     ) -> Result<(), SemanticError> {
-        let ty = self.resolve_type_tags(ty, span)?;
         Self::validate_object_type(&ty, span)?;
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
@@ -643,6 +725,12 @@ impl Checker {
                     span,
                 });
             }
+            Some(GlobalOrdinarySymbol::Typedef(_)) => {
+                return Err(SemanticError {
+                    message: format!("global variable '{name}' conflicts with existing typedef"),
+                    span,
+                });
+            }
             None => {
                 let id = self.new_global_id();
                 self.global_symbols.insert(
@@ -661,25 +749,54 @@ impl Checker {
         value: i64,
     ) -> Result<(), SemanticError> {
         if self.current_function_return_type.is_some() {
-            if self.current_scope().contains_key(name) {
-                return Err(SemanticError {
+            match self.current_scope_mut().entry(name.to_string()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(LocalOrdinarySymbol::EnumConstant(value));
+                    Ok(())
+                }
+                Entry::Occupied(_) => Err(SemanticError {
                     message: format!("duplicate enum '{name}'"),
                     span,
-                });
+                }),
             }
-            self.current_scope_mut()
-                .insert(name.to_string(), LocalOrdinarySymbol::EnumConstant(value));
         } else {
-            if self.global_symbols.contains_key(name) {
-                return Err(SemanticError {
+            match self.global_symbols.entry(name.to_string()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(GlobalOrdinarySymbol::EnumConstant(value));
+                    Ok(())
+                }
+                Entry::Occupied(_) => Err(SemanticError {
                     message: format!("duplicate ordinary identifier '{name}'"),
                     span,
-                });
+                }),
             }
-            self.global_symbols
-                .insert(name.to_string(), GlobalOrdinarySymbol::EnumConstant(value));
         }
-        Ok(())
+    }
+
+    fn declare_typedef(&mut self, name: &str, ty: Type, span: Span) -> Result<(), SemanticError> {
+        if self.current_function_return_type.is_some() {
+            match self.current_scope_mut().entry(name.to_string()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(LocalOrdinarySymbol::Typedef(ty));
+                    Ok(())
+                }
+                Entry::Occupied(_) => Err(SemanticError {
+                    message: format!("duplicate typedef '{name}'"),
+                    span,
+                }),
+            }
+        } else {
+            match self.global_symbols.entry(name.to_string()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(GlobalOrdinarySymbol::Typedef(ty));
+                    Ok(())
+                }
+                Entry::Occupied(_) => Err(SemanticError {
+                    message: format!("duplicate ordinary identifier '{name}'"),
+                    span,
+                }),
+            }
+        }
     }
 
     const fn is_lvalue_expr(expr: &TypedExpr) -> bool {
@@ -892,7 +1009,7 @@ impl Checker {
     }
 
     fn check_addressable_lvalue(
-        &self,
+        &mut self,
         expr: &Expr,
         op_span: Span,
     ) -> Result<TypedExpr, SemanticError> {
@@ -948,7 +1065,7 @@ impl Checker {
     }
 
     fn check_assignable_lvalue(
-        &self,
+        &mut self,
         expr: &Expr,
         op_span: Span,
     ) -> Result<TypedExpr, SemanticError> {
@@ -1086,7 +1203,7 @@ impl Checker {
     }
 
     fn check_inc_dec_expr(
-        &self,
+        &mut self,
         expr: &Expr,
         op_span: Span,
         make_kind: impl FnOnce(Box<TypedExpr>, Span) -> TypedExprKind,
@@ -1109,7 +1226,7 @@ impl Checker {
     }
 
     fn check_unary_expr(
-        &self,
+        &mut self,
         op: UnaryOp,
         op_span: Span,
         expr: &Expr,
@@ -1165,7 +1282,7 @@ impl Checker {
     }
 
     fn check_call_expr(
-        &self,
+        &mut self,
         callee: &Expr,
         args: &[Expr],
         span: Span,
@@ -1252,7 +1369,7 @@ impl Checker {
     }
 
     fn check_index_expr(
-        &self,
+        &mut self,
         base: &Expr,
         index: &Expr,
         span: Span,
@@ -1295,7 +1412,7 @@ impl Checker {
     }
 
     fn check_cast_expr(
-        &self,
+        &mut self,
         ty: &Type,
         expr: &Expr,
         span: Span,
@@ -1329,13 +1446,17 @@ impl Checker {
         }
     }
 
-    fn check_sizeof_expr_expr(&self, expr: &Expr, span: Span) -> Result<TypedExpr, SemanticError> {
+    fn check_sizeof_expr_expr(
+        &mut self,
+        expr: &Expr,
+        span: Span,
+    ) -> Result<TypedExpr, SemanticError> {
         let typed_operand = self.check_expr_raw(expr)?;
         Ok(Self::check_sizeof_type_expr(&typed_operand.ty, span))
     }
 
     fn check_member_expr(
-        &self,
+        &mut self,
         base: &Expr,
         access: MemberAccessKind,
         field: &str,
@@ -1416,7 +1537,7 @@ impl Checker {
     }
 
     fn check_conditional_expr(
-        &self,
+        &mut self,
         condition: &Expr,
         true_expr: &Expr,
         false_expr: &Expr,
@@ -1478,7 +1599,7 @@ impl Checker {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn check_expr_raw(&self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
+    fn check_expr_raw(&mut self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
         match expr {
             Expr::IntLiteral {
                 value,
@@ -1621,8 +1742,14 @@ impl Checker {
                 })
             }
             Expr::Index { base, index, span } => self.check_index_expr(base, index, *span),
-            Expr::Cast { ty, expr, span } => self.check_cast_expr(ty, expr, *span),
-            Expr::SizeOfType { ty, span } => Ok(Self::check_sizeof_type_expr(ty, *span)),
+            Expr::Cast { ty, expr, span } => {
+                let resolved_ty = self.resolve_type(ty, *span)?;
+                self.check_cast_expr(&resolved_ty, expr, *span)
+            }
+            Expr::SizeOfType { ty, span } => {
+                let resolved_ty = self.resolve_type(ty, *span)?;
+                Ok(Self::check_sizeof_type_expr(&resolved_ty, *span))
+            }
             Expr::SizeOfExpr { expr, span } => self.check_sizeof_expr_expr(expr, *span),
             Expr::StringLiteral { bytes, span } => {
                 let ty = Type::Array {
@@ -1661,7 +1788,7 @@ impl Checker {
         }
     }
 
-    fn check_expr(&self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
+    fn check_expr(&mut self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
         let typed = self.check_expr_raw(expr)?;
         Ok(Self::decay_expr(typed))
     }
@@ -1709,7 +1836,7 @@ impl Checker {
     }
 
     fn check_initializer(
-        &self,
+        &mut self,
         target_ty: &Type,
         name_span: Span,
         initializer: &Initializer,
@@ -1970,13 +2097,12 @@ impl Checker {
             Statement::Decl(declarations) => {
                 let mut typed_declarations = vec![];
                 for declaration in declarations {
+                    let completed_ty = self.resolve_type(&declaration.ty, declaration.name_span)?;
                     let completed_ty = Self::complete_decl_type_from_initializer(
-                        &declaration.ty,
+                        &completed_ty,
                         declaration.init.as_ref(),
                         declaration.name_span,
                     )?;
-                    let completed_ty =
-                        self.resolve_type_tags(&completed_ty, declaration.name_span)?;
                     let symbol = self.declare_local(
                         &completed_ty,
                         &declaration.name,
@@ -2117,6 +2243,13 @@ impl Checker {
             }
             Statement::Case { value, body, span } => self.check_case_statement(value, body, *span),
             Statement::Default { body, span } => self.check_default_statement(body, *span),
+            Statement::Typedef(typedefs) => {
+                for typedef in typedefs {
+                    let ty = self.resolve_type(&typedef.ty, typedef.name_span)?;
+                    self.declare_typedef(&typedef.name, ty, typedef.name_span)?;
+                }
+                Ok(TypedStatement::Empty)
+            }
         }
     }
 
@@ -2149,13 +2282,18 @@ impl Checker {
         let res = (|| -> Result<TypedFunction, SemanticError> {
             let mut typed_params = vec![];
             for (resolved_ty, param) in function_symbol.param_types.iter().zip(&function.params) {
-                let symbol = self.declare_local(resolved_ty, &param.name, param.name_span)?;
-
+                let (Some(name), Some(name_span)) = (&param.name, param.name_span) else {
+                    return Err(SemanticError {
+                        message: "expected parameter name in function definition".to_string(),
+                        span: param.ty_span,
+                    });
+                };
+                let symbol = self.declare_local(resolved_ty, name, name_span)?;
                 typed_params.push(TypedParam {
                     id: symbol.id,
                     ty: symbol.ty,
-                    name: param.name.clone(),
-                    name_span: param.name_span,
+                    name: name.clone(),
+                    name_span,
                 });
             }
             let mut typed_body = vec![];
@@ -2178,7 +2316,7 @@ impl Checker {
         res
     }
 
-    fn check_global_decl(&self, global: &GlobalDecl) -> Result<TypedGlobalDecl, SemanticError> {
+    fn check_global_decl(&mut self, global: &GlobalDecl) -> Result<TypedGlobalDecl, SemanticError> {
         let global_symbol = self.resolve_global_object(&global.name, global.name_span)?;
         let typed_init = global
             .init
@@ -2211,8 +2349,7 @@ impl Checker {
     fn check_main_function(&self, span: Span) -> Result<(), SemanticError> {
         match self.global_symbols.get("main") {
             Some(GlobalOrdinarySymbol::Function(_)) => Ok(()),
-            Some(GlobalOrdinarySymbol::GlobalObject(_) | GlobalOrdinarySymbol::EnumConstant(_))
-            | None => Err(SemanticError {
+            _ => Err(SemanticError {
                 message: "no 'main' function found".to_string(),
                 span,
             }),
@@ -2233,53 +2370,45 @@ pub fn check(program: &Program) -> Result<TypedProgram, SemanticError> {
     for decl in &program.declarations {
         match decl {
             ExternalDecl::FunctionDecl(function) => {
-                let param_types = function
-                    .params
-                    .iter()
-                    .map(|p| p.ty.clone())
-                    .collect::<Vec<_>>();
                 checker.declare_function_signature(
                     &function.name,
                     function.name_span,
                     &function.return_type,
-                    &param_types,
+                    &function.params,
                     function.linkage,
                     false,
                 )?;
             }
             ExternalDecl::FunctionDef(function) => {
-                let param_types = function
-                    .params
-                    .iter()
-                    .map(|p| p.ty.clone())
-                    .collect::<Vec<_>>();
                 checker.declare_function_signature(
                     &function.name,
                     function.name_span,
                     &function.return_type,
-                    &param_types,
+                    &function.params,
                     function.linkage,
                     true,
                 )?;
             }
             ExternalDecl::Global(global) => {
+                let completed_ty = checker.resolve_type(&global.ty, global.name_span)?;
                 let completed_ty = Checker::complete_decl_type_from_initializer(
-                    &global.ty,
+                    &completed_ty,
                     global.init.as_ref(),
                     global.name_span,
                 )?;
                 checker.declare_global(
                     &global.name,
                     global.name_span,
-                    &completed_ty,
+                    completed_ty,
                     global.linkage,
                 )?;
             }
             ExternalDecl::Typedef(typedef) => {
-                checker.resolve_type_tags(&typedef.ty, typedef.name_span)?;
+                let ty = checker.resolve_type(&typedef.ty, typedef.name_span)?;
+                checker.declare_typedef(&typedef.name, ty, typedef.name_span)?;
             }
             ExternalDecl::TypeDecl { ty, span } => {
-                checker.resolve_type_tags(ty, *span)?;
+                checker.resolve_type(ty, *span)?;
             }
         }
     }

@@ -1,12 +1,12 @@
 #![allow(dead_code)]
 
 use rivet::ast::{
-    Expr, ExternalDecl, FunctionDef, Initializer, LocalDecl, Param, ParamDecl, Program, Statement,
+    Expr, ExternalDecl, FunctionDef, Initializer, LocalDecl, ParamDecl, Program, Statement,
 };
 use rivet::source::{DUMMY_FILE_ID, Span};
 
+use rivet::ast::ParsedType;
 use rivet::typed_ast::{TypedExternalDecl, TypedFunction, TypedProgram};
-use rivet::types::Type;
 
 pub const fn span() -> Span {
     Span {
@@ -25,27 +25,20 @@ pub const fn span_from(start: usize, end: usize) -> Span {
     }
 }
 
-pub fn param(name: &str) -> Param {
-    param_with_span(Type::Int, name, span())
+pub fn param(name: &str) -> ParamDecl {
+    param_with_span(ParsedType::Int, name, span())
 }
 
-pub fn param_decl(name: &str) -> ParamDecl {
+pub fn param_with_span(ty: ParsedType, name: &str, name_span: Span) -> ParamDecl {
     ParamDecl {
-        ty: Type::Int,
-        name: Some(name.to_string()),
-        name_span: Some(span()),
-    }
-}
-
-pub fn param_with_span(ty: Type, name: &str, name_span: Span) -> Param {
-    Param {
         ty,
-        name: name.to_string(),
-        name_span,
+        ty_span: span(),
+        name: Some(name.to_string()),
+        name_span: Some(name_span),
     }
 }
 
-pub fn local_decl(ty: Type, name: &str, init: Option<Initializer>) -> LocalDecl {
+pub fn local_decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> LocalDecl {
     LocalDecl {
         ty,
         name: name.to_string(),
@@ -54,7 +47,7 @@ pub fn local_decl(ty: Type, name: &str, init: Option<Initializer>) -> LocalDecl 
     }
 }
 
-pub fn decl(ty: Type, name: &str, init: Option<Initializer>) -> Statement {
+pub fn decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> Statement {
     Statement::Decl(vec![local_decl(ty, name, init)])
 }
 
