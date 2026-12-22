@@ -6178,7 +6178,6 @@ fn completed_struct_is_visible_through_earlier_pointer_typedef() {
 }
 
 #[test]
-#[ignore = "local tag definitions escape their declaring scope"]
 fn local_typedef_tags_are_independent_across_functions() {
     check_source(
         "int f() { typedef struct S { int x; } T; return sizeof(T); }
@@ -6187,7 +6186,6 @@ fn local_typedef_tags_are_independent_across_functions() {
 }
 
 #[test]
-#[ignore = "enum tags are shared across nested scopes"]
 fn local_enum_typedef_can_shadow_an_outer_tag() {
     check_source(
         "int main() {
@@ -6318,4 +6316,36 @@ fn rejects_function_definition_with_unnamed_parameter() {
 fn sole_unnamed_void_alias_gives_definition_zero_parameters() {
     let program = check_source("typedef void V; int f(V) { return 1; } int main() { return f(); }");
     assert!(first_typed_function(&program).params.is_empty());
+}
+
+#[test]
+fn tag_namespace_rejects_different_kinds_in_the_same_scope() {
+    for declarations in [
+        "struct Item { int x; }; enum Item { RED };",
+        "enum Item { RED }; struct Item { int x; };",
+    ] {
+        check_source_err(&format!("{declarations} int main() {{ return 0; }}"));
+    }
+}
+
+#[test]
+fn tag_namespace_allows_an_ordinary_name_with_the_same_spelling() {
+    check_source("struct Item { int x; }; int Item; int main() { return Item; }");
+}
+
+#[test]
+fn tag_namespace_restores_outer_struct_after_inner_enum() {
+    check_source(
+        "struct Item { int x; };
+         int main() {
+             { typedef enum Item { RED } Color; Color c = RED; }
+             struct Item item;
+             return sizeof(item);
+         }",
+    );
+}
+
+#[test]
+fn incomplete_struct_tag_prevents_same_scope_enum_definition() {
+    check_source_err("struct Item *p; enum Item { RED }; int main() { return 0; }");
 }

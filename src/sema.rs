@@ -93,6 +93,12 @@ enum LocalOrdinarySymbol {
     Typedef(Type),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TagSymbol {
+    Struct(StructTag),
+    Enum(EnumTag),
+}
+
 impl ObjectSymbol {
     const fn ty(&self) -> &Type {
         match self {
@@ -132,29 +138,31 @@ struct SwitchContext {
     condition_type: Type,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Scope {
+    ordinary: HashMap<String, LocalOrdinarySymbol>,
+    tags: HashMap<String, TagSymbol>,
+}
+
 struct Checker {
-    scopes: Vec<HashMap<String, LocalOrdinarySymbol>>,
+    scopes: Vec<Scope>,
     next_local_id: usize,
     next_global_id: usize,
     loop_depth: usize,
     current_function_return_type: Option<Type>,
     global_symbols: HashMap<String, GlobalOrdinarySymbol>,
-    struct_tags: HashMap<String, StructTag>,
-    enum_tags: HashMap<String, EnumTag>,
     switch_stack: Vec<SwitchContext>,
 }
 
 impl Checker {
     fn new() -> Self {
         Self {
-            scopes: vec![HashMap::new()],
+            scopes: vec![Scope::default()],
             next_local_id: 0,
             next_global_id: 0,
             loop_depth: 0,
             current_function_return_type: None,
             global_symbols: HashMap::new(),
-            struct_tags: HashMap::new(),
-            enum_tags: HashMap::new(),
             switch_stack: vec![],
         }
     }
@@ -185,20 +193,20 @@ impl Checker {
     }
 
     fn enter_scope(&mut self) {
-        self.scopes.push(HashMap::new());
+        self.scopes.push(Scope::default());
     }
 
     fn exit_scope(&mut self) {
         self.scopes.pop();
     }
 
-    fn current_scope(&self) -> &HashMap<String, LocalOrdinarySymbol> {
+    fn current_scope(&self) -> &Scope {
         self.scopes
             .last()
             .expect("semantic checker should have an active scope")
     }
 
-    fn current_scope_mut(&mut self) -> &mut HashMap<String, LocalOrdinarySymbol> {
+    fn current_scope_mut(&mut self) -> &mut Scope {
         self.scopes
             .last_mut()
             .expect("semantic checker should have an active scope")
@@ -273,7 +281,7 @@ impl Checker {
         span: Span,
     ) -> Result<LocalSymbol, SemanticError> {
         Self::validate_object_type(ty, span)?;
-        if self.current_scope().contains_key(name) {
+        if self.current_scope().ordinary.contains_key(name) {
             return Err(SemanticError {
                 message: format!("duplicate local variable '{name}'"),
                 span,
@@ -283,7 +291,7 @@ impl Checker {
             id: self.new_local_id(),
             ty: ty.clone(),
         };
-        self.current_scope_mut().insert(
+        self.current_scope_mut().ordinary.insert(
             name.to_string(),
             LocalOrdinarySymbol::Object(symbol.clone()),
         );
@@ -291,7 +299,17 @@ impl Checker {
     }
 
     fn lookup_local(&self, name: &str) -> Option<&LocalOrdinarySymbol> {
-        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.ordinary.get(name))
+    }
+
+    fn lookup_tag(&self, name: &str) -> Option<&TagSymbol> {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.tags.get(name))
     }
 
     fn resolve_object(&self, name: &str, span: Span) -> Result<ObjectSymbol, SemanticError> {
@@ -399,31 +417,46 @@ impl Checker {
         span: Span,
     ) -> Result<Type, SemanticError> {
         match (name, enumerators) {
-            (Some(name), None) => {
-                if !self.enum_tags.contains_key(name) {
+            (Some(name), None) => match self.lookup_tag(name) {
+                Some(TagSymbol::Enum(_)) => (),
+                Some(TagSymbol::Struct(_)) => {
+                    return Err(SemanticError {
+                        message: format!("tag '{name}' was previously declared as a struct"),
+                        span,
+                    });
+                }
+                None => {
                     return Err(SemanticError {
                         message: format!("unknown enum tag '{name}'"),
                         span,
                     });
                 }
-            }
+            },
             (name, Some(enumerators)) => {
                 let resolved = self.resolve_enumerators(enumerators)?;
 
                 if let Some(name) = name {
-                    if self.enum_tags.contains_key(name) {
-                        return Err(SemanticError {
-                            message: format!("redefinition of enum '{name}'"),
-                            span,
-                        });
-                    }
-
-                    self.enum_tags.insert(
-                        name.to_string(),
-                        EnumTag {
+                    match self.current_scope_mut().tags.entry(name.to_string()) {
+                        Entry::Vacant(entry) => entry.insert(TagSymbol::Enum(EnumTag {
                             enumerators: Some(resolved),
+                        })),
+                        Entry::Occupied(entry) => match entry.get() {
+                            TagSymbol::Enum(_) => {
+                                return Err(SemanticError {
+                                    message: format!("redefinition of enum '{name}'"),
+                                    span,
+                                });
+                            }
+                            TagSymbol::Struct(_) => {
+                                return Err(SemanticError {
+                                    message: format!(
+                                        "tag '{name}' was previously declared as a struct"
+                                    ),
+                                    span,
+                                });
+                            }
                         },
-                    );
+                    };
                 }
             }
             _ => {
@@ -434,7 +467,7 @@ impl Checker {
             }
         }
         Ok(Type::Enum {
-            name: name.map(str::to_owned),
+            name: name.map(str::to_string),
             enumerators: None,
         })
     }
@@ -468,32 +501,63 @@ impl Checker {
                 let fields = self.resolve_struct_fields(fields)?;
                 Ok(Type::Struct { fields })
             }
+            (Some(name), None) => match self.lookup_tag(name) {
+                Some(TagSymbol::Struct(tag)) => Ok(Type::StructTag {
+                    name: name.to_string(),
+                    fields: tag.fields.clone(),
+                }),
+                Some(TagSymbol::Enum(_)) => Err(SemanticError {
+                    message: format!("tag '{name}' was previously declared as an enum"),
+                    span,
+                }),
+                None => {
+                    self.current_scope_mut()
+                        .tags
+                        .insert(name.to_string(), TagSymbol::Struct(StructTag::default()));
+
+                    Ok(Type::StructTag {
+                        name: name.to_string(),
+                        fields: None,
+                    })
+                }
+            },
+            (Some(name), Some(fields)) => {
+                match self.current_scope_mut().tags.entry(name.to_string()) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(TagSymbol::Struct(StructTag::default()));
+                    }
+                    Entry::Occupied(entry) => match entry.get() {
+                        TagSymbol::Struct(tag) if tag.fields.is_none() => (),
+                        TagSymbol::Struct(_) => {
+                            return Err(SemanticError {
+                                message: format!("redefinition of struct '{name}'"),
+                                span,
+                            });
+                        }
+                        TagSymbol::Enum(_) => {
+                            return Err(SemanticError {
+                                message: format!("tag '{name}' was previously declared as an enum"),
+                                span,
+                            });
+                        }
+                    },
+                }
+                let fields = self.resolve_struct_fields(fields)?;
+
+                let tag_symbol = self.current_scope_mut().tags.get_mut(name);
+                let Some(TagSymbol::Struct(tag)) = tag_symbol else {
+                    unreachable!("handled above")
+                };
+                tag.fields = Some(fields.clone());
+                Ok(Type::StructTag {
+                    name: name.to_string(),
+                    fields: Some(fields),
+                })
+            }
             (None, None) => Err(SemanticError {
                 message: "anonymous struct must have a definition".to_string(),
                 span,
             }),
-            (Some(name), None) => {
-                let tag = self.struct_tags.entry(name.to_owned()).or_default();
-                Ok(Type::StructTag {
-                    name: name.to_owned(),
-                    fields: tag.fields.clone(),
-                })
-            }
-            (Some(name), Some(fields)) => {
-                let fields = self.resolve_struct_fields(fields)?;
-                let tag = self.struct_tags.entry(name.to_owned()).or_default();
-                if tag.fields.is_some() {
-                    return Err(SemanticError {
-                        message: format!("redefinition of struct '{name}'"),
-                        span,
-                    });
-                }
-                tag.fields = Some(fields);
-                Ok(Type::StructTag {
-                    name: name.to_owned(),
-                    fields: tag.fields.clone(),
-                })
-            }
         }
     }
 
@@ -749,7 +813,7 @@ impl Checker {
         value: i64,
     ) -> Result<(), SemanticError> {
         if self.current_function_return_type.is_some() {
-            match self.current_scope_mut().entry(name.to_string()) {
+            match self.current_scope_mut().ordinary.entry(name.to_string()) {
                 Entry::Vacant(entry) => {
                     entry.insert(LocalOrdinarySymbol::EnumConstant(value));
                     Ok(())
@@ -775,7 +839,7 @@ impl Checker {
 
     fn declare_typedef(&mut self, name: &str, ty: Type, span: Span) -> Result<(), SemanticError> {
         if self.current_function_return_type.is_some() {
-            match self.current_scope_mut().entry(name.to_string()) {
+            match self.current_scope_mut().ordinary.entry(name.to_string()) {
                 Entry::Vacant(entry) => {
                     entry.insert(LocalOrdinarySymbol::Typedef(ty));
                     Ok(())
