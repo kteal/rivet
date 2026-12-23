@@ -5332,6 +5332,45 @@ fn rejects_direct_object_of_incomplete_tagged_struct_typedef() {
 }
 
 #[test]
+fn complete_and_incomplete_structs_have_no_integer_properties() {
+    let program =
+        check_source("struct Point *p; struct { int x; } value; int main() { return 0; }");
+    let [
+        TypedExternalDecl::Global(pointer),
+        TypedExternalDecl::Global(value),
+        ..,
+    ] = program.declarations.as_slice()
+    else {
+        panic!("expected two globals");
+    };
+    for ty in [pointer.ty.pointee().unwrap(), &value.ty] {
+        assert!(matches!(ty, Type::Struct(_)));
+        assert_eq!(ty.integer_properties(), None);
+        assert!(!ty.is_integer());
+        assert!(!ty.is_unsigned_integer());
+        assert_eq!(ty.promoted(), None);
+    }
+}
+
+#[test]
+fn struct_layout_accounts_for_array_size_and_field_alignment() {
+    let program = check_source(
+        "struct Record { char bytes[5]; int value; } record;
+         int main() { return sizeof(struct Record); }",
+    );
+    let TypedExternalDecl::Global(record) = &program.declarations[0] else {
+        panic!("expected global record");
+    };
+    assert_eq!(program.types.align(&record.ty), 4);
+    assert_eq!(
+        program.types.field_info(&record.ty, "value"),
+        Some((Type::Int, 8))
+    );
+    let size = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(size.eval_integer_constant_expr(), Ok(12));
+}
+
+#[test]
 fn resolves_later_reference_to_completed_struct_tag() {
     let typed_program = check_source(
         "struct Point { char tag; int value; } first; struct Point second; int main() { return second.value; }",
@@ -5494,12 +5533,14 @@ fn resolves_named_enum_object_type_and_initializer() {
     let TypedStatement::Decl(decls) = &function.body[0] else {
         panic!("expected declaration statement");
     };
+    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
+        panic!("expected global declaration");
+    };
+    assert!(matches!(global.ty, Type::Enum(_)));
+    assert_eq!(decls[0].ty, global.ty);
     assert_eq!(
-        decls[0].ty,
-        Type::Enum {
-            name: Some("Mode".to_string()),
-            enumerators: None,
-        }
+        typed_program.types.display(&global.ty).to_string(),
+        "enum Mode"
     );
     assert!(matches!(decls[0].init, Some(TypedInitializer::Expr(_))));
 }
@@ -5514,14 +5555,43 @@ fn resolves_standalone_enum_definition_before_use() {
     let TypedStatement::Decl(decls) = &function.body[0] else {
         panic!("expected declaration statement");
     };
-    assert_eq!(
-        decls[0].ty,
-        Type::Enum {
-            name: Some("Mode".to_string()),
-            enumerators: None,
-        }
-    );
+    let ty = &decls[0].ty;
+    assert!(matches!(ty, Type::Enum(_)));
+    assert_eq!(typed_program.types.display(ty).to_string(), "enum Mode");
     assert!(matches!(decls[0].init, Some(TypedInitializer::Expr(_))));
+}
+
+#[test]
+fn anonymous_enum_definitions_have_distinct_ids() {
+    let program = check_source("enum { A } a; enum { B } b; int main() { return 0; }");
+    let [
+        TypedExternalDecl::Global(a),
+        TypedExternalDecl::Global(b),
+        ..,
+    ] = program.declarations.as_slice()
+    else {
+        panic!("expected two global declarations");
+    };
+    let (Type::Enum(first), Type::Enum(second)) = (&a.ty, &b.ty) else {
+        panic!("expected enum types");
+    };
+    assert_ne!(first, second);
+    assert_eq!(program.types.display(&a.ty).to_string(), "enum <anonymous>");
+}
+
+#[test]
+fn rv32_enum_has_signed_int_properties_and_promotes_to_int() {
+    let program = check_source("enum Color { RED } color; int main() { return 0; }");
+    let TypedExternalDecl::Global(global) = &program.declarations[0] else {
+        panic!("expected global declaration");
+    };
+    let ty = &global.ty;
+    assert!(matches!(ty, Type::Enum(_)));
+    assert_eq!(ty.integer_properties(), Type::Int.integer_properties());
+    assert!(ty.is_integer());
+    assert!(!ty.is_unsigned_integer());
+    assert_eq!(program.types.size(ty), 4);
+    assert_eq!(ty.promoted(), Some(Type::Int));
 }
 
 #[test]
@@ -6162,13 +6232,11 @@ fn incomplete_array_typedef_infers_each_objects_length_independently() {
 }
 
 #[test]
-#[ignore = "typedef retains an incomplete copy of the struct tag"]
 fn completed_struct_is_visible_through_earlier_typedef() {
     check_source("typedef struct S S; struct S { int x; }; S s; int main() { return s.x; }");
 }
 
 #[test]
-#[ignore = "pointer typedef retains an incomplete copy of the struct tag"]
 fn completed_struct_is_visible_through_earlier_pointer_typedef() {
     check_source(
         "typedef struct S *Ptr; struct S { int x; };

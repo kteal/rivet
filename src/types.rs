@@ -1,4 +1,3 @@
-use crate::ast::Enumerator;
 use crate::source::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +14,203 @@ pub struct StructField {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct StructDef {
+    name: Option<String>,
+    fields: Option<Vec<StructField>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedEnumerator {
+    pub(crate) name: String,
+    pub(crate) value: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EnumDef {
+    name: Option<String>,
+    enumerators: Option<Vec<ResolvedEnumerator>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StructId(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EnumId(usize);
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TypeTable {
+    structs: Vec<StructDef>,
+    enums: Vec<EnumDef>,
+}
+
+impl TypeTable {
+    pub(crate) fn alloc_struct(&mut self, name: Option<String>) -> StructId {
+        let id = StructId(self.structs.len());
+        self.structs.push(StructDef { name, fields: None });
+        id
+    }
+
+    pub(crate) fn alloc_enum(&mut self, name: Option<String>) -> EnumId {
+        let id = EnumId(self.enums.len());
+        self.enums.push(EnumDef {
+            name,
+            enumerators: None,
+        });
+        id
+    }
+
+    pub(crate) fn complete_struct(&mut self, id: StructId, fields: Vec<StructField>) {
+        debug_assert!(self.structs[id.0].fields.is_none());
+        self.structs[id.0].fields = Some(fields);
+    }
+
+    pub(crate) fn complete_enum(&mut self, id: EnumId, enumerators: Vec<ResolvedEnumerator>) {
+        debug_assert!(self.enums[id.0].enumerators.is_none());
+        self.enums[id.0].enumerators = Some(enumerators);
+    }
+
+    pub(crate) fn struct_name(&self, id: StructId) -> Option<&str> {
+        self.structs[id.0].name.as_deref()
+    }
+
+    pub(crate) fn struct_fields(&self, id: StructId) -> Option<&[StructField]> {
+        self.structs[id.0].fields.as_deref()
+    }
+
+    pub(crate) fn enum_name(&self, id: EnumId) -> Option<&str> {
+        self.enums[id.0].name.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn enum_enumerators(&self, id: EnumId) -> Option<&[ResolvedEnumerator]> {
+        self.enums[id.0].enumerators.as_deref()
+    }
+
+    #[must_use]
+    pub const fn display<'a>(&'a self, ty: &'a Type) -> TypeDisplay<'a> {
+        TypeDisplay { ty, types: self }
+    }
+
+    #[must_use]
+    pub fn format_type_list(&self, types: &[Type]) -> String {
+        types
+            .iter()
+            .map(|ty| self.display(ty).to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    fn struct_size(&self, fields: &[StructField]) -> usize {
+        let mut offset = 0;
+        let mut max_align = 1;
+        for field in fields {
+            let field_align = self.align(&field.ty);
+            offset = align_to(offset, field_align);
+            offset += self.size(&field.ty);
+            max_align = max_align.max(field_align);
+        }
+        align_to(offset, max_align)
+    }
+
+    fn struct_align(&self, fields: &[StructField]) -> usize {
+        fields
+            .iter()
+            .map(|field| self.align(&field.ty))
+            .max()
+            .unwrap_or(1)
+    }
+
+    #[must_use]
+    /// Returns the size of values of this type in bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics for function types, `void`, incomplete arrays, and incomplete
+    /// struct tags because none of those are complete object values.
+    pub fn size(&self, ty: &Type) -> usize {
+        if let Some(properties) = ty.integer_properties() {
+            return (properties.width / 8) as usize;
+        }
+        match ty {
+            Type::Pointer(_) => 4,
+            Type::Array { element, len } => self.size(element) * len,
+            Type::Struct(id) => self.struct_size(
+                self.struct_fields(*id)
+                    .expect("cannot calculate size of incomplete struct"),
+            ),
+            Type::Function(_) | Type::IncompleteArray { .. } | Type::Void => {
+                panic!("cannot calculate size of '{ty:?}' type")
+            }
+            _ => unreachable!("integers should already be handled"),
+        }
+    }
+
+    #[must_use]
+    /// Returns the required alignment of objects of this type in bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics for function types, `void`, incomplete arrays, and incomplete
+    /// struct tags because none of those are complete object values.
+    pub fn align(&self, ty: &Type) -> usize {
+        match ty {
+            Type::Char
+            | Type::UnsignedChar
+            | Type::SignedChar
+            | Type::Int
+            | Type::UnsignedInt
+            | Type::Pointer(_)
+            | Type::Long
+            | Type::UnsignedLong
+            | Type::Enum(_)
+            | Type::Short
+            | Type::UnsignedShort
+            | Type::Bool => self.size(ty),
+            Type::Array { element, .. } => self.align(element),
+            Type::Struct(id) => self.struct_align(
+                self.struct_fields(*id)
+                    .expect("cannot calculate alignment of incomplete struct"),
+            ),
+            Type::Function(_) | Type::IncompleteArray { .. } | Type::Void => {
+                panic!("cannot calculate alignment of '{ty:?}' type")
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn field_info(&self, ty: &Type, name: &str) -> Option<(Type, usize)> {
+        match ty {
+            Type::Struct(id) => {
+                let mut offset = 0;
+                let fields = self.struct_fields(*id)?;
+
+                for field in fields {
+                    offset = align_to(offset, self.align(&field.ty));
+
+                    if field.name == name {
+                        return Some((field.ty.clone(), offset));
+                    }
+
+                    offset += self.size(&field.ty);
+                }
+
+                None
+            }
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn is_complete_object_type(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Void | Type::Function(_) | Type::IncompleteArray { .. } => false,
+            Type::Struct(id) => self.struct_fields(*id).is_some(),
+            _ => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     Int,
     UnsignedInt,
@@ -27,26 +223,12 @@ pub enum Type {
     UnsignedShort,
     Bool,
     Pointer(Box<Self>),
-    Array {
-        element: Box<Self>,
-        len: usize,
-    },
-    IncompleteArray {
-        element: Box<Self>,
-    },
+    Array { element: Box<Self>, len: usize },
+    IncompleteArray { element: Box<Self> },
     Function(Box<FunctionType>),
     Void,
-    Struct {
-        fields: Vec<StructField>,
-    },
-    StructTag {
-        name: String,
-        fields: Option<Vec<StructField>>,
-    },
-    Enum {
-        name: Option<String>,
-        enumerators: Option<Vec<Enumerator>>,
-    },
+    Struct(StructId),
+    Enum(EnumId),
 }
 
 impl Type {
@@ -73,85 +255,6 @@ impl Type {
         )
     }
 
-    fn struct_size(fields: &[StructField]) -> usize {
-        let mut offset = 0;
-        let mut max_align = 1;
-        for field in fields {
-            let field_align = field.ty.align();
-            offset = align_to(offset, field_align);
-            offset += field.ty.size();
-            max_align = max_align.max(field_align);
-        }
-        align_to(offset, max_align)
-    }
-
-    fn struct_align(fields: &[StructField]) -> usize {
-        fields
-            .iter()
-            .map(|field| field.ty.align())
-            .max()
-            .unwrap_or(1)
-    }
-
-    #[must_use]
-    /// Returns the size of values of this type in bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics for function types, `void`, incomplete arrays, and incomplete
-    /// struct tags because none of those are complete object values.
-    pub fn size(&self) -> usize {
-        if let Some(properties) = self.integer_properties() {
-            return (properties.width / 8) as usize;
-        }
-        match self {
-            Self::Pointer(_) => 4,
-            Self::Array { element, len } => element.size() * len,
-            Self::Struct { fields } => Self::struct_size(fields),
-            Self::StructTag { fields, .. } => fields.as_ref().map_or_else(
-                || panic!("cannot calculate size of incomplete struct"),
-                |fields| Self::struct_size(fields),
-            ),
-            Self::Function(_) | Self::IncompleteArray { .. } | Self::Void => {
-                panic!("cannot calculate size of '{self}' type")
-            }
-            _ => unreachable!("integers should already be handled"),
-        }
-    }
-
-    #[must_use]
-    /// Returns the required alignment of objects of this type in bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics for function types, `void`, incomplete arrays, and incomplete
-    /// struct tags because none of those are complete object values.
-    pub fn align(&self) -> usize {
-        match self {
-            Self::Char
-            | Self::UnsignedChar
-            | Self::SignedChar
-            | Self::Int
-            | Self::UnsignedInt
-            | Self::Pointer(_)
-            | Self::Long
-            | Self::UnsignedLong
-            | Self::Enum { .. }
-            | Self::Short
-            | Self::UnsignedShort
-            | Self::Bool => self.size(),
-            Self::Array { element, .. } => element.align(),
-            Self::Struct { fields } => Self::struct_align(fields),
-            Self::StructTag { fields, .. } => fields.as_ref().map_or_else(
-                || panic!("cannot calculate alignment of incomplete struct"),
-                |fields| Self::struct_align(fields),
-            ),
-            Self::Function(_) | Self::IncompleteArray { .. } | Self::Void => {
-                panic!("cannot calculate alignment of '{self}' type")
-            }
-        }
-    }
-
     #[must_use]
     pub fn is_assignable_from(&self, value: &Self) -> bool {
         self == value
@@ -164,7 +267,7 @@ impl Type {
     pub fn promoted(&self) -> Option<Self> {
         let properties = self.integer_properties()?;
 
-        if properties.rank < IntegerRank::Int || matches!(self, Self::Enum { .. }) {
+        if properties.rank < IntegerRank::Int || matches!(self, Self::Enum(_)) {
             Some(Self::Int)
         } else {
             Some(self.clone())
@@ -213,17 +316,6 @@ impl Type {
     }
 
     #[must_use]
-    pub const fn is_object_type(&self) -> bool {
-        !matches!(
-            self,
-            Self::Void
-                | Self::Function(_)
-                | Self::IncompleteArray { .. }
-                | Self::StructTag { fields: None, .. }
-        )
-    }
-
-    #[must_use]
     pub fn is_void_pointer_compatible_with(&self, other: &Self) -> bool {
         matches!(
             (self, other),
@@ -235,33 +327,7 @@ impl Type {
 
     #[must_use]
     pub const fn is_void_pointer_pointee(&self) -> bool {
-        self.is_object_type() || matches!(self, Self::StructTag { fields: None, .. })
-    }
-
-    #[must_use]
-    pub fn field_info(&self, name: &str) -> Option<(Self, usize)> {
-        match self {
-            Self::Struct { fields }
-            | Self::StructTag {
-                fields: Some(fields),
-                ..
-            } => {
-                let mut offset = 0;
-
-                for field in fields {
-                    offset = align_to(offset, field.ty.align());
-
-                    if field.name == name {
-                        return Some((field.ty.clone(), offset));
-                    }
-
-                    offset += field.ty.size();
-                }
-
-                None
-            }
-            _ => None,
-        }
+        !matches!(self, Self::Void | Self::Function(_))
     }
 
     #[must_use]
@@ -282,9 +348,7 @@ impl Type {
             Self::SignedChar => Some(IntegerProperties::new(8, true, IntegerRank::Char)),
             Self::Short => Some(IntegerProperties::new(16, true, IntegerRank::Short)),
             Self::UnsignedShort => Some(IntegerProperties::new(16, false, IntegerRank::Short)),
-            Self::Int | Self::Enum { .. } => {
-                Some(IntegerProperties::new(32, true, IntegerRank::Int))
-            }
+            Self::Int | Self::Enum(_) => Some(IntegerProperties::new(32, true, IntegerRank::Int)),
             Self::UnsignedInt => Some(IntegerProperties::new(32, false, IntegerRank::Int)),
             Self::Long => Some(IntegerProperties::new(32, true, IntegerRank::Long)),
             Self::UnsignedLong => Some(IntegerProperties::new(32, false, IntegerRank::Long)),
@@ -293,63 +357,65 @@ impl Type {
     }
 }
 
-impl std::fmt::Display for Type {
+pub struct TypeDisplay<'a> {
+    ty: &'a Type,
+    types: &'a TypeTable,
+}
+
+impl<'a> std::fmt::Display for TypeDisplay<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Int => write!(f, "int"),
-            Self::UnsignedInt => write!(f, "unsigned int"),
-            Self::Char => write!(f, "char"),
-            Self::SignedChar => write!(f, "signed char"),
-            Self::UnsignedChar => write!(f, "unsigned char"),
-            Self::Long => write!(f, "long"),
-            Self::UnsignedLong => write!(f, "unsigned long"),
-            Self::Short => write!(f, "short"),
-            Self::UnsignedShort => write!(f, "unsigned short"),
-            Self::Bool => write!(f, "bool"),
-            Self::Void => write!(f, "void"),
-            Self::Pointer(inner) => write!(f, "{inner} *"),
-            Self::Array { element, len } => {
-                write!(f, "{element}[{len}]")
+        let display = |ty: &'a Type| self.types.display(ty);
+        match self.ty {
+            Type::Int => write!(f, "int"),
+            Type::UnsignedInt => write!(f, "unsigned int"),
+            Type::Char => write!(f, "char"),
+            Type::SignedChar => write!(f, "signed char"),
+            Type::UnsignedChar => write!(f, "unsigned char"),
+            Type::Long => write!(f, "long"),
+            Type::UnsignedLong => write!(f, "unsigned long"),
+            Type::Short => write!(f, "short"),
+            Type::UnsignedShort => write!(f, "unsigned short"),
+            Type::Bool => write!(f, "bool"),
+            Type::Void => write!(f, "void"),
+            Type::Pointer(inner) => write!(f, "{} *", display(inner)),
+            Type::Array { element, len } => {
+                write!(f, "{}[{len}]", display(element))
             }
-            Self::IncompleteArray { element } => {
-                write!(f, "{element}[]")
+            Type::IncompleteArray { element } => {
+                write!(f, "{}[]", display(element))
             }
-            Self::Function(function) => {
-                write!(f, "{}(", function.return_type)?;
+            Type::Function(function) => {
+                write!(f, "{}(", display(&function.return_type))?;
                 for (i, param) in function.params.iter().enumerate() {
                     if i > 0 {
                         write!(f, ", ")?;
                     }
-                    write!(f, "{param}")?;
+                    write!(f, "{}", display(param))?;
                 }
                 write!(f, ")")
             }
-            Self::Struct { fields } => {
-                write!(f, "struct {{ ")?;
-                for (i, field) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, " ")?;
+            Type::Struct(id) => {
+                if let Some(name) = self.types.struct_name(*id) {
+                    write!(f, "struct {name}")
+                } else if let Some(fields) = self.types.struct_fields(*id) {
+                    write!(f, "struct {{ ")?;
+                    for (i, field) in fields.iter().enumerate() {
+                        if i > 0 {
+                            write!(f, " ")?;
+                        }
+                        write!(f, "{} {};", display(&field.ty), field.name)?;
                     }
-                    write!(f, "{} {};", field.ty, field.name)?;
+                    write!(f, " }}")
+                } else {
+                    unreachable!("cannot declare a struct with no name or fields")
                 }
-                write!(f, " }}")
             }
-            Self::StructTag { name, .. } => {
-                write!(f, "struct {name}")
-            }
-            Self::Enum { name, .. } => {
-                write!(f, "enum {}", name.as_deref().unwrap_or("<anonymous>"))
+            Type::Enum(id) => {
+                let name = self.types.enum_name(*id);
+                write!(f, "enum {}", name.unwrap_or("<anonymous>"))
             }
         }
     }
-}
-
-pub fn format_type_list(types: &[Type]) -> String {
-    types
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 #[must_use]
@@ -408,5 +474,55 @@ impl IntegerProperties {
             (32, true) => i64::from(value as i32),
             _ => unreachable!("other integer widths not supported"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EnumId, ResolvedEnumerator, StructField, StructId, Type, TypeTable};
+    use crate::source::{DUMMY_FILE_ID, Span};
+
+    #[test]
+    fn enum_and_struct_ids_advance_independently() {
+        let mut table = TypeTable::default();
+        assert_eq!(table.alloc_struct(None), StructId(0));
+        assert_eq!(table.alloc_enum(None), EnumId(0));
+        assert_eq!(table.alloc_enum(None), EnumId(1));
+        assert_eq!(table.alloc_struct(None), StructId(1));
+    }
+
+    #[test]
+    fn completing_a_struct_updates_only_the_selected_definition() {
+        let mut table = TypeTable::default();
+        let other = table.alloc_struct(None);
+        let id = table.alloc_struct(Some("Point".into()));
+        assert_eq!(table.struct_name(other), None);
+        assert_eq!(table.struct_name(id), Some("Point"));
+        assert_eq!(table.struct_fields(id), None);
+        let field = StructField {
+            name: "x".into(),
+            ty: Type::Int,
+            span: Span::new(DUMMY_FILE_ID, 0, 1),
+        };
+        table.complete_struct(id, vec![field.clone()]);
+        assert_eq!(table.struct_fields(id), Some([field].as_slice()));
+        assert_eq!(table.struct_fields(other), None);
+    }
+
+    #[test]
+    fn completing_an_enum_updates_only_the_selected_definition() {
+        let mut table = TypeTable::default();
+        let other = table.alloc_enum(None);
+        let id = table.alloc_enum(Some("Color".into()));
+        assert_eq!(table.enum_name(other), None);
+        assert_eq!(table.enum_name(id), Some("Color"));
+        assert_eq!(table.enum_enumerators(id), None);
+        let red = ResolvedEnumerator {
+            name: "RED".into(),
+            value: 3,
+        };
+        table.complete_enum(id, vec![red.clone()]);
+        assert_eq!(table.enum_enumerators(id), Some([red].as_slice()));
+        assert_eq!(table.enum_enumerators(other), None);
     }
 }

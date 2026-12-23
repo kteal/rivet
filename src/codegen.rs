@@ -3,7 +3,7 @@ use crate::typed_ast::{
     GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
     TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
 };
-use crate::types::{IntegerProperties, IntegerRank, Type};
+use crate::types::{IntegerProperties, IntegerRank, Type, TypeTable};
 use std::collections::HashMap;
 use std::fmt::{self, Write};
 
@@ -43,6 +43,12 @@ struct FrameLayout {
     locals: HashMap<LocalId, FrameSlot>,
 }
 
+struct FrameLayoutBuilder<'a> {
+    types: &'a TypeTable,
+    local_bytes: i32,
+    locals: HashMap<LocalId, FrameSlot>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct GlobalSlot {
     label: String,
@@ -50,30 +56,40 @@ struct GlobalSlot {
 }
 
 impl FrameLayout {
-    fn for_function(function: &TypedFunction) -> Self {
-        let mut layout = Self::default();
-        let mut local_bytes = 0;
+    fn for_function(function: &TypedFunction, types: &TypeTable) -> Self {
+        let mut builder = FrameLayoutBuilder::new(types);
 
         for param in &function.params {
-            layout.add_slot(param.id, &param.ty, &mut local_bytes);
+            builder.add_slot(param.id, &param.ty);
         }
-
-        layout.add_statement_slots(&function.body, &mut local_bytes);
-
-        // Round up to nearest 16 for stack alignment
-        let raw_size = local_bytes + 8;
-        layout.size = (raw_size + 15) / 16 * 16;
-        layout
+        builder.add_statement_slots(&function.body);
+        builder.finish()
     }
 
-    fn add_slot(&mut self, id: LocalId, ty: &Type, local_bytes: &mut i32) {
-        let slot_size = i32::try_from(ty.size()).expect("type size exceeds i32");
-        let slot_align = i32::try_from(ty.align()).expect("type alignment exceeds i32");
+    fn local(&self, id: LocalId) -> &FrameSlot {
+        self.locals
+            .get(&id)
+            .expect("semantic analysis should only emit declared locals")
+    }
+}
 
-        *local_bytes = Self::align_to(*local_bytes, slot_align);
-        *local_bytes += slot_size;
+impl<'a> FrameLayoutBuilder<'a> {
+    fn new(types: &'a TypeTable) -> Self {
+        Self {
+            types,
+            local_bytes: 0,
+            locals: HashMap::new(),
+        }
+    }
 
-        let offset = -8 - *local_bytes;
+    fn add_slot(&mut self, id: LocalId, ty: &Type) {
+        let slot_size = i32::try_from(self.types.size(ty)).expect("type size exceeds i32");
+        let slot_align = i32::try_from(self.types.align(ty)).expect("type alignment exceeds i32");
+
+        self.local_bytes = Self::align_to(self.local_bytes, slot_align);
+        self.local_bytes += slot_size;
+
+        let offset = -8 - self.local_bytes;
 
         self.locals.insert(
             id,
@@ -86,30 +102,30 @@ impl FrameLayout {
         );
     }
 
-    fn add_statement_slots(&mut self, statements: &[TypedStatement], local_bytes: &mut i32) {
+    fn add_statement_slots(&mut self, statements: &[TypedStatement]) {
         for statement in statements {
-            self.add_statement_slot(statement, local_bytes);
+            self.add_statement_slot(statement);
         }
     }
 
-    fn add_statement_slot(&mut self, statement: &TypedStatement, local_bytes: &mut i32) {
+    fn add_statement_slot(&mut self, statement: &TypedStatement) {
         match statement {
             TypedStatement::Decl(declarations) => {
                 for declaration in declarations {
-                    self.add_slot(declaration.id, &declaration.ty, local_bytes);
+                    self.add_slot(declaration.id, &declaration.ty);
                 }
             }
             TypedStatement::Block(body) => {
-                self.add_statement_slots(body, local_bytes);
+                self.add_statement_slots(body);
             }
             TypedStatement::If {
                 then_branch,
                 else_branch,
                 ..
             } => {
-                self.add_statement_slot(then_branch, local_bytes);
+                self.add_statement_slot(then_branch);
                 if let Some(else_branch) = else_branch {
-                    self.add_statement_slot(else_branch, local_bytes);
+                    self.add_statement_slot(else_branch);
                 }
             }
             TypedStatement::While { body, .. }
@@ -117,13 +133,13 @@ impl FrameLayout {
             | TypedStatement::Switch { body, .. }
             | TypedStatement::Case { body, .. }
             | TypedStatement::Default { body, .. } => {
-                self.add_statement_slot(body, local_bytes);
+                self.add_statement_slot(body);
             }
             TypedStatement::For { init, body, .. } => {
                 if let Some(init) = init {
-                    self.add_statement_slot(init, local_bytes);
+                    self.add_statement_slot(init);
                 }
-                self.add_statement_slot(body, local_bytes);
+                self.add_statement_slot(body);
             }
             _ => (),
         }
@@ -133,14 +149,16 @@ impl FrameLayout {
         (value + align - 1) / align * align
     }
 
-    fn local(&self, id: LocalId) -> &FrameSlot {
-        self.locals
-            .get(&id)
-            .expect("semantic analysis should only emit declared locals")
+    fn finish(self) -> FrameLayout {
+        // Round up to nearest 16 for stack alignment
+        FrameLayout {
+            size: Self::align_to(self.local_bytes + 8, 16),
+            locals: self.locals,
+        }
     }
 }
 
-struct Codegen {
+struct Codegen<'a> {
     out: String,
     frame: FrameLayout,
     label_counter: usize,
@@ -150,12 +168,13 @@ struct Codegen {
     switch_stack: Vec<SwitchPlan>,
     globals: HashMap<GlobalId, GlobalSlot>,
     strings: Vec<StringData>,
+    types: &'a TypeTable,
     #[allow(dead_code)]
     target: CodegenTarget,
 }
 
-impl Codegen {
-    fn new(target: CodegenTarget) -> Self {
+impl<'a> Codegen<'a> {
+    fn new(types: &'a TypeTable, target: CodegenTarget) -> Self {
         Self {
             out: String::new(),
             frame: FrameLayout::default(),
@@ -166,12 +185,13 @@ impl Codegen {
             switch_stack: vec![],
             globals: HashMap::new(),
             strings: vec![],
+            types,
             target,
         }
     }
 
     fn reset_for_function(&mut self, function: &TypedFunction) {
-        self.frame = FrameLayout::for_function(function);
+        self.frame = FrameLayout::for_function(function, self.types);
         self.return_label = Some(format!("{}_end", function.name));
     }
 
@@ -206,6 +226,26 @@ impl Codegen {
 
     fn resolve_global(&self, id: GlobalId) -> &GlobalSlot {
         self.globals.get(&id).expect("global id should have slot")
+    }
+
+    fn store_instruction(&self, ty: &Type) -> &'static str {
+        match self.types.size(ty) {
+            1 => "sb",
+            2 => "sh",
+            4 => "sw",
+            _ => unreachable!("no other integer sizes allowed"),
+        }
+    }
+
+    fn load_instruction(&self, ty: &Type) -> &'static str {
+        match (self.types.size(ty), ty.is_unsigned_integer()) {
+            (1, false) => "lb",
+            (1, true) => "lbu",
+            (2, false) => "lh",
+            (2, true) => "lhu",
+            (4, _) => "lw",
+            _ => unreachable!("no other integer sizes allowed"),
+        }
     }
 
     fn add_string_literal(&mut self, bytes: &[u8]) -> String {
@@ -253,7 +293,7 @@ impl Codegen {
             .integer_properties()
             .map_or(value, |properties| properties.convert_value(value));
 
-        match ty.size() {
+        match self.types.size(ty) {
             1 => self.emit_line(format_args!("  .byte {value}")),
             2 => self.emit_line(format_args!("  .half {value}")),
             4 => self.emit_line(format_args!("  .word {value}")),
@@ -274,7 +314,7 @@ impl Codegen {
             self.emit_global_scalar_value(element, *value);
         }
 
-        let zero_padding = (len - values.len()) * element.size();
+        let zero_padding = (len - values.len()) * self.types.size(element);
         if zero_padding > 0 {
             self.emit_line(format_args!("  .zero {zero_padding}"));
         }
@@ -284,7 +324,7 @@ impl Codegen {
         if global.linkage == Linkage::External {
             self.emit_line(format_args!(".globl {}", global.name));
         }
-        self.emit_line(format_args!(".balign {}", global.ty.align()));
+        self.emit_line(format_args!(".balign {}", self.types.align(&global.ty)));
         self.emit_line(format_args!("{}:", global.name));
 
         match &global.ty {
@@ -295,10 +335,9 @@ impl Codegen {
             Type::Array { element, len } => {
                 self.emit_global_array(element, *len, global.init.as_ref());
             }
-            Type::Struct { .. }
-            | Type::StructTag {
-                fields: Some(_), ..
-            } => self.emit_line(format_args!(".zero {}", global.ty.size())),
+            Type::Struct(_) => {
+                self.emit_line(format_args!(".zero {}", self.types.size(&global.ty)));
+            }
             _ => unimplemented!("global codegen for {:?}", global.ty),
         }
     }
@@ -364,7 +403,7 @@ impl Codegen {
             return;
         }
 
-        unreachable!("{ty} types should be rejected before codegen")
+        unreachable!("{ty:?} types should be rejected before codegen")
     }
 
     fn emit_store_local(&mut self, local: &FrameSlot) {
@@ -374,7 +413,7 @@ impl Codegen {
     fn emit_store_param(&mut self, reg: usize, local: &FrameSlot) {
         self.emit_line(format_args!(
             "{} a{reg}, {}(s0)",
-            store_instruction(&local.ty),
+            self.store_instruction(&local.ty),
             local.offset
         ));
     }
@@ -426,7 +465,7 @@ impl Codegen {
 
                 self.emit_expr(index);
                 self.scale_reg(
-                    i32::try_from(element.size()).expect("type size too large for i32"),
+                    i32::try_from(self.types.size(element)).expect("type size too large for i32"),
                     "a0",
                 );
 
@@ -457,7 +496,7 @@ impl Codegen {
     }
 
     fn emit_load_from_addr(&mut self, ty: &Type) {
-        self.emit_line(format_args!("{} a0, 0(a0)", load_instruction(ty)));
+        self.emit_line(format_args!("{} a0, 0(a0)", self.load_instruction(ty)));
     }
 
     fn emit_store_to_addr(&mut self, ty: &Type) {
@@ -467,7 +506,7 @@ impl Codegen {
     fn emit_store_to_base_offset(&mut self, ty: &Type, base: &str, offset: i32) {
         self.emit_line(format_args!(
             "{} a0, {offset}({base})",
-            store_instruction(ty)
+            self.store_instruction(ty)
         ));
     }
 
@@ -579,7 +618,7 @@ impl Codegen {
         left_type: &Type,
         right_type: &Type,
     ) {
-        let scale = i32::try_from(pointee_ty.size()).expect("type size exceeds i32");
+        let scale = i32::try_from(self.types.size(pointee_ty)).expect("type size exceeds i32");
 
         match (op, left_type, right_type) {
             (BinaryOp::Add, Type::Pointer(_), integer) if integer.is_integer() => {
@@ -677,7 +716,7 @@ impl Codegen {
 
         let mut accumulator = delta;
         if let Type::Pointer(inner) = &expr.ty {
-            let size = i32::try_from(inner.size()).expect("type size exceeds i32");
+            let size = i32::try_from(self.types.size(inner)).expect("type size exceeds i32");
             accumulator *= size;
         }
 
@@ -1028,13 +1067,15 @@ impl Codegen {
                                     ((*element).clone(), *len, slot.offset)
                                 };
 
+                                let size = self.types.size(&element_ty);
+
                                 for (i, expr) in values.iter().enumerate() {
                                     self.emit_expr(expr);
                                     self.emit_store_to_base_offset(
                                         &element_ty,
                                         "s0",
                                         offset
-                                            + i32::try_from(i * element_ty.size())
+                                            + i32::try_from(i * size)
                                                 .expect("type size too large for i32"),
                                     );
                                 }
@@ -1046,7 +1087,7 @@ impl Codegen {
                                         &element_ty,
                                         "s0",
                                         offset
-                                            + i32::try_from(i * element_ty.size())
+                                            + i32::try_from(i * size)
                                                 .expect("type size too large for i32"),
                                     );
                                 }
@@ -1204,7 +1245,7 @@ impl Codegen {
 
 #[must_use]
 pub fn generate(program: &TypedProgram, target: CodegenTarget) -> String {
-    let mut codegen = Codegen::new(target);
+    let mut codegen = Codegen::new(&program.types, target);
     codegen.emit_program(program)
 }
 
@@ -1215,25 +1256,5 @@ fn global_init_int_value(init: Option<&GlobalInitializer>) -> i64 {
         Some(GlobalInitializer::List(_)) => {
             unreachable!("scalar global initializer cannot be list after sema")
         }
-    }
-}
-
-fn store_instruction(ty: &Type) -> &'static str {
-    match ty.size() {
-        1 => "sb",
-        2 => "sh",
-        4 => "sw",
-        _ => unreachable!("no other integer sizes allowed"),
-    }
-}
-
-fn load_instruction(ty: &Type) -> &'static str {
-    match (ty.size(), ty.is_unsigned_integer()) {
-        (1, false) => "lb",
-        (1, true) => "lbu",
-        (2, false) => "lh",
-        (2, true) => "lhu",
-        (4, _) => "lw",
-        _ => unreachable!("no other integer sizes allowed"),
     }
 }

@@ -1,11 +1,8 @@
-use rivet::types::{FunctionType, IntegerProperties, IntegerRank, Type};
+use rivet::types::{FunctionType, IntegerProperties, IntegerRank, Type, TypeTable};
 
 #[test]
 fn rv32_integer_properties_match_storage_and_rank() {
-    let enum_ty = Type::Enum {
-        name: Some("Color".into()),
-        enumerators: None,
-    };
+    let types = TypeTable::default();
     for (ty, width, signed, rank) in [
         (Type::Bool, 8, false, IntegerRank::Bool),
         (Type::Char, 8, false, IntegerRank::Char),
@@ -17,7 +14,6 @@ fn rv32_integer_properties_match_storage_and_rank() {
         (Type::UnsignedInt, 32, false, IntegerRank::Int),
         (Type::Long, 32, true, IntegerRank::Long),
         (Type::UnsignedLong, 32, false, IntegerRank::Long),
-        (enum_ty, 32, true, IntegerRank::Int),
     ] {
         assert_eq!(
             ty.integer_properties(),
@@ -30,7 +26,11 @@ fn rv32_integer_properties_match_storage_and_rank() {
         );
         assert!(ty.is_integer(), "{ty:?}");
         assert_eq!(ty.is_unsigned_integer(), !signed, "{ty:?}");
-        assert_eq!(ty.size() * 8, usize::try_from(width).unwrap(), "{ty:?}");
+        assert_eq!(
+            types.size(&ty) * 8,
+            usize::try_from(width).unwrap(),
+            "{ty:?}"
+        );
     }
 }
 
@@ -58,11 +58,6 @@ fn non_integer_types_have_no_integer_properties() {
             return_type: Box::new(Type::Int),
             params: vec![],
         })),
-        Type::Struct { fields: vec![] },
-        Type::StructTag {
-            name: "Point".into(),
-            fields: None,
-        },
     ] {
         assert_eq!(ty.integer_properties(), None, "{ty:?}");
         assert!(!ty.is_integer(), "{ty:?}");
@@ -72,16 +67,35 @@ fn non_integer_types_have_no_integer_properties() {
 }
 
 #[test]
-fn rv32_characters_and_enums_promote_to_int() {
-    for ty in [
-        Type::Char,
-        Type::SignedChar,
-        Type::UnsignedChar,
-        Type::Enum {
-            name: Some("Color".into()),
-            enumerators: None,
-        },
-    ] {
+fn object_storage_requires_a_complete_object_type() {
+    let types = TypeTable::default();
+    assert!(types.is_complete_object_type(&Type::Int));
+    assert!(types.is_complete_object_type(&Type::Pointer(Box::new(Type::Void))));
+    assert!(!types.is_complete_object_type(&Type::Void));
+    assert!(!types.is_complete_object_type(&Type::IncompleteArray {
+        element: Box::new(Type::Int),
+    }));
+    assert!(
+        !types.is_complete_object_type(&Type::Function(Box::new(FunctionType {
+            return_type: Box::new(Type::Int),
+            params: vec![],
+        })))
+    );
+}
+
+#[test]
+fn void_pointer_converts_both_ways_with_pointer_to_incomplete_array() {
+    let generic = Type::Pointer(Box::new(Type::Void));
+    let array_ptr = Type::Pointer(Box::new(Type::IncompleteArray {
+        element: Box::new(Type::Int),
+    }));
+    assert!(generic.is_assignable_from(&array_ptr));
+    assert!(array_ptr.is_assignable_from(&generic));
+}
+
+#[test]
+fn rv32_characters_promote_to_int() {
+    for ty in [Type::Char, Type::SignedChar, Type::UnsignedChar] {
         assert_eq!(ty.promoted(), Some(Type::Int), "{ty:?}");
     }
 }
@@ -112,7 +126,7 @@ fn rv32_usual_arithmetic_conversions_are_symmetric() {
         (Type::SignedChar, Type::UnsignedChar, Int),
     ] {
         for (a, b) in [(&left, &right), (&right, &left)] {
-            assert_eq!(Type::usual_arithmetic_type(a, b), expected, "{a} + {b}");
+            assert_eq!(Type::usual_arithmetic_type(a, b), expected, "{a:?} + {b:?}");
         }
     }
 }
@@ -136,7 +150,7 @@ fn integer_conversion_uses_destination_width_and_signedness() {
 #[test]
 fn rv32_bool_promotes_to_int_and_has_byte_alignment() {
     assert_eq!(Type::Bool.promoted(), Some(Type::Int));
-    assert_eq!(Type::Bool.align(), 1);
+    assert_eq!(TypeTable::default().align(&Type::Bool), 1);
 }
 
 #[test]
@@ -149,9 +163,10 @@ fn bool_conversion_tests_the_full_value_before_narrowing() {
 
 #[test]
 fn rv32_shorts_are_halfwords_and_promote_to_int() {
+    let types = TypeTable::default();
     for ty in [Type::Short, Type::UnsignedShort] {
-        assert_eq!(ty.size(), 2);
-        assert_eq!(ty.align(), 2);
+        assert_eq!(types.size(&ty), 2);
+        assert_eq!(types.align(&ty), 2);
         assert_eq!(ty.promoted(), Some(Type::Int));
         assert_eq!(Type::usual_arithmetic_type(&ty, &ty), Type::Int);
     }

@@ -1,6 +1,6 @@
 use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
 use crate::source::Span;
-use crate::types::Type;
+use crate::types::{Type, TypeTable};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalInitializer {
@@ -12,6 +12,7 @@ pub enum GlobalInitializer {
 pub struct TypedProgram {
     pub declarations: Vec<TypedExternalDecl>,
     pub eof_span: Span,
+    pub types: TypeTable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
