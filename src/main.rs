@@ -8,6 +8,7 @@ use rivet::parser::parse;
 use rivet::preprocess::PreprocessFileError;
 use rivet::preprocess::preprocess_file;
 use rivet::sema::check;
+use rivet::source::{SourceMap, Span};
 
 fn line_col(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
@@ -27,6 +28,18 @@ fn line_col(source: &str, offset: usize) -> (usize, usize) {
     }
 
     (line, col)
+}
+
+fn report_error(source_map: &SourceMap, span: Span, message: &str) -> ! {
+    let location = source_map.location(span);
+    eprintln!(
+        "{}:{}:{}: error: {}",
+        location.path.display(),
+        location.line,
+        location.column,
+        message
+    );
+    process::exit(1);
 }
 
 fn main() {
@@ -69,29 +82,13 @@ fn main() {
     let tokens = preprocessed.tokens;
     let source_map = preprocessed.source_map;
 
-    let program = parse(tokens).unwrap_or_else(|err| {
-        let location = source_map.location(err.span);
-        eprintln!(
-            "{}:{}:{}: error: {}",
-            location.path.display(),
-            location.line,
-            location.column,
-            err.message
-        );
-        process::exit(1);
-    });
+    let program =
+        parse(tokens).unwrap_or_else(|err| report_error(&source_map, err.span, &err.message));
 
-    let typed_program = check(&program).unwrap_or_else(|err| {
-        let location = source_map.location(err.span);
-        eprintln!(
-            "{}:{}:{}: error: {}",
-            location.path.display(),
-            location.line,
-            location.column,
-            err.message
-        );
-        process::exit(1);
-    });
+    let typed_program =
+        check(&program).unwrap_or_else(|err| report_error(&source_map, err.span, &err.message));
 
-    print!("{}", generate(&typed_program, CodegenTarget::Rv32));
+    let compiled_program = generate(&typed_program, CodegenTarget::Rv32)
+        .unwrap_or_else(|err| report_error(&source_map, err.span, &err.message));
+    print!("{compiled_program}");
 }

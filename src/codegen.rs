@@ -1,4 +1,5 @@
 use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
+use crate::source::Span;
 use crate::typed_ast::{
     GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
     TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
@@ -10,6 +11,12 @@ use std::fmt::{self, Write};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodegenTarget {
     Rv32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodegenError {
+    pub message: String,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,13 +65,13 @@ struct GlobalSlot {
 const STACK_ALIGNMENT: i32 = 16;
 
 impl FrameLayout {
-    fn for_function(function: &TypedFunction, types: &TypeTable) -> Self {
+    fn for_function(function: &TypedFunction, types: &TypeTable) -> Option<Self> {
         let mut builder = FrameLayoutBuilder::new(types);
 
         for param in &function.params {
-            builder.add_slot(param.id, &param.ty);
+            builder.add_slot(param.id, &param.ty)?;
         }
-        builder.add_statement_slots(&function.body);
+        builder.add_statement_slots(&function.body)?;
         builder.finish()
     }
 
@@ -84,14 +91,14 @@ impl<'a> FrameLayoutBuilder<'a> {
         }
     }
 
-    fn add_slot(&mut self, id: LocalId, ty: &Type) {
-        let slot_size = i32::try_from(self.types.size(ty)).expect("type size exceeds i32");
-        let slot_align = i32::try_from(self.types.align(ty)).expect("type alignment exceeds i32");
+    fn add_slot(&mut self, id: LocalId, ty: &Type) -> Option<()> {
+        let slot_size = i32::try_from(self.types.size(ty)).ok()?;
+        let slot_align = i32::try_from(self.types.align(ty)).ok()?;
 
-        self.local_bytes = Self::align_to(self.local_bytes, slot_align);
-        self.local_bytes += slot_size;
+        self.local_bytes = Self::align_to(self.local_bytes, slot_align)?;
+        self.local_bytes = self.local_bytes.checked_add(slot_size)?;
 
-        let offset = -8 - self.local_bytes;
+        let offset = (-8_i32).checked_sub(self.local_bytes)?;
 
         self.locals.insert(
             id,
@@ -102,32 +109,34 @@ impl<'a> FrameLayoutBuilder<'a> {
                 ty: ty.clone(),
             },
         );
+        Some(())
     }
 
-    fn add_statement_slots(&mut self, statements: &[TypedStatement]) {
+    fn add_statement_slots(&mut self, statements: &[TypedStatement]) -> Option<()> {
         for statement in statements {
-            self.add_statement_slot(statement);
+            self.add_statement_slot(statement)?;
         }
+        Some(())
     }
 
-    fn add_statement_slot(&mut self, statement: &TypedStatement) {
+    fn add_statement_slot(&mut self, statement: &TypedStatement) -> Option<()> {
         match statement {
             TypedStatement::Decl(declarations) => {
                 for declaration in declarations {
-                    self.add_slot(declaration.id, &declaration.ty);
+                    self.add_slot(declaration.id, &declaration.ty)?;
                 }
             }
             TypedStatement::Block(body) => {
-                self.add_statement_slots(body);
+                self.add_statement_slots(body)?;
             }
             TypedStatement::If {
                 then_branch,
                 else_branch,
                 ..
             } => {
-                self.add_statement_slot(then_branch);
+                self.add_statement_slot(then_branch)?;
                 if let Some(else_branch) = else_branch {
-                    self.add_statement_slot(else_branch);
+                    self.add_statement_slot(else_branch)?;
                 }
             }
             TypedStatement::While { body, .. }
@@ -135,27 +144,28 @@ impl<'a> FrameLayoutBuilder<'a> {
             | TypedStatement::Switch { body, .. }
             | TypedStatement::Case { body, .. }
             | TypedStatement::Default { body, .. } => {
-                self.add_statement_slot(body);
+                self.add_statement_slot(body)?;
             }
             TypedStatement::For { init, body, .. } => {
                 if let Some(init) = init {
-                    self.add_statement_slot(init);
+                    self.add_statement_slot(init)?;
                 }
-                self.add_statement_slot(body);
+                self.add_statement_slot(body)?;
             }
             _ => (),
         }
+        Some(())
     }
 
-    const fn align_to(value: i32, align: i32) -> i32 {
-        (value + align - 1) / align * align
+    fn align_to(value: i32, align: i32) -> Option<i32> {
+        Some(value.checked_add(align - 1)? / align * align)
     }
 
-    fn finish(self) -> FrameLayout {
-        FrameLayout {
-            size: Self::align_to(self.local_bytes + 8, STACK_ALIGNMENT),
+    fn finish(self) -> Option<FrameLayout> {
+        Some(FrameLayout {
+            size: Self::align_to(self.local_bytes.checked_add(8)?, STACK_ALIGNMENT)?,
             locals: self.locals,
-        }
+        })
     }
 }
 
@@ -191,9 +201,14 @@ impl<'a> Codegen<'a> {
         }
     }
 
-    fn reset_for_function(&mut self, function: &TypedFunction) {
-        self.frame = FrameLayout::for_function(function, self.types);
+    fn reset_for_function(&mut self, function: &TypedFunction) -> Result<(), CodegenError> {
+        self.frame =
+            FrameLayout::for_function(function, self.types).ok_or_else(|| CodegenError {
+                message: "stack frame exceeds supported size".to_string(),
+                span: function.name_span,
+            })?;
         self.return_label = Some(format!("{}_end", function.name));
+        Ok(())
     }
 
     fn new_label(&mut self, prefix: &str) -> String {
@@ -1175,8 +1190,8 @@ impl<'a> Codegen<'a> {
         self.emit_line(format_args!("ret"));
     }
 
-    fn emit_function(&mut self, function: &TypedFunction) {
-        self.reset_for_function(function);
+    fn emit_function(&mut self, function: &TypedFunction) -> Result<(), CodegenError> {
+        self.reset_for_function(function)?;
         self.emit_prologue(&function.name, function.linkage);
 
         for (i, param) in function.params.iter().enumerate() {
@@ -1188,6 +1203,7 @@ impl<'a> Codegen<'a> {
             self.emit_statement(statement);
         }
         self.emit_epilogue();
+        Ok(())
     }
 
     fn collect_globals(&mut self, program: &TypedProgram) {
@@ -1222,24 +1238,30 @@ impl<'a> Codegen<'a> {
         }
     }
 
-    fn emit_program(&mut self, program: &TypedProgram) -> String {
+    fn emit_program(&mut self, program: &TypedProgram) -> Result<String, CodegenError> {
         self.collect_globals(program);
         self.emit_globals(program);
 
         for decl in &program.declarations {
             if let TypedExternalDecl::Function(function) = decl {
-                self.emit_function(function);
+                self.emit_function(function)?;
             }
         }
 
         self.emit_string_data();
 
-        std::mem::take(&mut self.out)
+        Ok(std::mem::take(&mut self.out))
     }
 }
 
-#[must_use]
-pub fn generate(program: &TypedProgram, target: CodegenTarget) -> String {
+/// Generates assembly for a type-checked program on the selected target.
+///
+/// # Errors
+///
+/// Returns a [`CodegenError`] if a function's stack frame size or a slot
+/// offset cannot be represented as an `i32`. The error points to the
+/// function's name.
+pub fn generate(program: &TypedProgram, target: CodegenTarget) -> Result<String, CodegenError> {
     let mut codegen = Codegen::new(&program.types, target);
     codegen.emit_program(program)
 }

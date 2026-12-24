@@ -7,13 +7,11 @@ domain = "abi"
 "ABI.1/returns" = "Pass short arguments and return a signed character."
 "ABI.1/calls" = "Use direct and register-indirect calls."
 "ABI.2/layout" = "Use RV32 integer sizes and object alignment."
+"ABI.2/oversize" = "Diagnose array objects that exceed the RV32 address space before frame layout."
 
 [partial]
 "ABI.1/registers" = "Pass eight integer arguments between Rivet functions."
 "ABI.1/hosted" = "Interoperate with the hosted RV32 runtime for integer and pointer calls."
-
-[gap]
-"ABI.2/oversize" = "Diagnose array objects that exceed the RV32 address space before frame layout."
 
 [unimplemented]
 "ABI.1/stack" = "Pass integer arguments beyond the eight argument registers."

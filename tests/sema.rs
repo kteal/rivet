@@ -6455,16 +6455,51 @@ fn rejects_named_void_alias_in_prototype() {
 
 // C23: 6.5.4.4p1/incomplete
 #[test]
-#[ignore = "sizeof calls Type::size on an incomplete type"]
 fn rejects_incomplete_sizeof_in_array_bound() {
-    check_source_err("int main() { int a[sizeof(struct Unknown)]; return 0; }");
+    let err = check_source_err("int main() { int a[sizeof(struct Unknown)]; return 0; }");
+    assert!(err.message.contains("struct Unknown"), "{}", err.message);
+}
+
+#[test]
+fn sizeof_diagnostic_names_the_incomplete_type() {
+    for ty in ["struct Node", "void"] {
+        let err = check_source_err(&format!("int main(void) {{ return sizeof({ty}); }}"));
+        assert!(err.message.contains(ty), "expected {ty} in {}", err.message);
+    }
+}
+
+#[test]
+fn rejects_incomplete_array_elements() {
+    for ty in ["void", "struct Node"] {
+        for source in [
+            format!("int main(void) {{ {ty} a[2]; return 0; }}"),
+            format!("typedef {ty} A[];"),
+        ] {
+            let err = check_source_err(&source);
+            assert_eq!(
+                err.message,
+                format!("array element has incomplete type '{ty}'")
+            );
+        }
+    }
 }
 
 // ABI: ABI.2/oversize
 #[test]
-#[ignore = "array byte count exceeds RV32 address space and reaches codegen"]
 fn rejects_array_whose_computed_size_exceeds_rv32() {
-    check_source_err("int main() { int a[1u - 2]; return 0; }");
+    for source in [
+        "int main() { int a[1u - 2]; return 0; }",
+        "char matrix[65536][65536];",
+    ] {
+        let err = check_source_err(source);
+        assert_eq!(err.message, "array size exceeds the RV32 address space");
+    }
+}
+
+// ABI: ABI.2/oversize
+#[test]
+fn accepts_array_type_at_rv32_size_limit() {
+    check_source("typedef char Bytes[4294967295u]; int main(void) { return 0; }");
 }
 
 // C23: 6.5.3.2p3/rows
@@ -6583,7 +6618,6 @@ fn global_matrix_row_uses_inner_bound() {
 
 // C23: 6.5.4.4p1/function
 #[test]
-#[ignore = "sizeof reaches layout with a function type"]
 fn rejects_sizeof_function_designator() {
     let err = check_source_err("int f(void) { return 0; } int main(void) { return sizeof(f); }");
     assert!(err.message.contains("function"), "{}", err.message);

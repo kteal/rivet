@@ -591,6 +591,15 @@ impl Checker {
                 span,
             });
         }
+        if !self.types.is_complete_object_type(&element_ty) {
+            return Err(SemanticError {
+                message: format!(
+                    "array element has incomplete type '{}'",
+                    self.types.display(&element_ty)
+                ),
+                span,
+            });
+        }
         match len {
             None => Ok(Type::IncompleteArray {
                 element: Box::new(element_ty),
@@ -604,9 +613,20 @@ impl Checker {
                         span: expr.diagnostic_span(),
                     });
                 }
+                let len = usize::try_from(array_len).expect("checked i64 for negative values");
+                let element_size = self.types.size(&element_ty);
+                if len
+                    .checked_mul(element_size)
+                    .is_none_or(|v| u32::try_from(v).is_err())
+                {
+                    return Err(SemanticError {
+                        message: "array size exceeds the RV32 address space".to_string(),
+                        span: expr.diagnostic_span(),
+                    });
+                }
                 Ok(Type::Array {
                     element: Box::new(element_ty),
-                    len: usize::try_from(array_len).expect("checked i64 for negative values"),
+                    len,
                 })
             }
         }
@@ -1585,15 +1605,27 @@ impl Checker {
         })
     }
 
-    fn check_sizeof_type_expr(&self, ty: &Type, span: Span) -> TypedExpr {
+    fn check_sizeof_type_expr(&self, ty: &Type, span: Span) -> Result<TypedExpr, SemanticError> {
+        if !self.types.is_complete_object_type(ty) {
+            let msg = match ty {
+                Type::Function(_) => {
+                    "invalid application of 'sizeof' to a function type".to_string()
+                }
+                _ => format!(
+                    "invalid application of 'sizeof' to incomplete type '{}'",
+                    self.types.display(ty)
+                ),
+            };
+            return Err(SemanticError { message: msg, span });
+        }
         let value = self.types.size(ty);
-        TypedExpr {
+        Ok(TypedExpr {
             kind: TypedExprKind::IntLiteral {
                 value: value.try_into().expect("can't convert usize to u64"),
                 span,
             },
             ty: Type::UnsignedLong,
-        }
+        })
     }
 
     fn check_sizeof_expr_expr(
@@ -1602,7 +1634,7 @@ impl Checker {
         span: Span,
     ) -> Result<TypedExpr, SemanticError> {
         let typed_operand = self.check_expr_raw(expr)?;
-        Ok(self.check_sizeof_type_expr(&typed_operand.ty, span))
+        self.check_sizeof_type_expr(&typed_operand.ty, span)
     }
 
     fn check_member_expr(
@@ -1902,7 +1934,7 @@ impl Checker {
             }
             Expr::SizeOfType { ty, span } => {
                 let resolved_ty = self.resolve_type(ty, *span)?;
-                Ok(self.check_sizeof_type_expr(&resolved_ty, *span))
+                self.check_sizeof_type_expr(&resolved_ty, *span)
             }
             Expr::SizeOfExpr { expr, span } => self.check_sizeof_expr_expr(expr, *span),
             Expr::StringLiteral { bytes, span } => {

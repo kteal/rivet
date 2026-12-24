@@ -87,3 +87,13 @@ fn stack_is_aligned_when_calling_with_a_live_temporary() {
     );
     assert_eq!(status, 0, "expected sp % 16 == 0 on entry to probe");
 }
+
+#[test]
+#[ignore = "a 2048-byte frame exceeds the positive addi immediate range"]
+fn handles_2048_byte_frame() {
+    let status = run_probe(
+        "int main(void) { char a[2040]; a[0] = 42; return a[0]; }",
+        ".text\n.globl _start\n_start:\ncall main\nli a7, 93\necall\n",
+    );
+    assert_eq!(status, 42);
+}

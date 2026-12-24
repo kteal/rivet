@@ -135,3 +135,20 @@ fn semantic_errors_are_reported_before_codegen() {
         "error: cannot use 'continue' outside of a loop",
     );
 }
+
+#[test]
+fn diagnoses_unrepresentable_local_frame() {
+    for (name, locals) in [
+        ("large-slot", "char a[2147483648u];"),
+        ("combined-slots", "char a[1073741824]; char b[1073741824];"),
+        ("slot-padding", "char a[2147483645]; int b;"),
+        ("saved-registers", "char a[2147483647];"),
+        ("frame-padding", "char a[2147483625];"),
+    ] {
+        assert_diagnostic_contains(
+            name,
+            &format!("int main(void) {{ {locals} return 0; }}"),
+            ":1:5: error: stack frame exceeds supported size",
+        );
+    }
+}

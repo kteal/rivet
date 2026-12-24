@@ -15,7 +15,7 @@ use rivet::source::DUMMY_FILE_ID;
 
 fn generate_checked(program: &Program) -> String {
     let typed_program = check(program).expect("semantic check should succeed");
-    generate(&typed_program, CodegenTarget::Rv32)
+    generate(&typed_program, CodegenTarget::Rv32).expect("code generation should succeed")
 }
 
 fn generate_source(source: &str) -> String {
