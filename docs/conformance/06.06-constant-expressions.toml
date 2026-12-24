@@ -1,0 +1,19 @@
+title = "Constant expressions"
+domain = "language"
+
+[pages]
+"6.6" = 108
+
+[supported]
+"6.6p3/comma" = "Allow a comma only in unevaluated subexpressions of integer constants."
+"6.6p4/overflow" = "Reject unrepresentable signed constant products and negation."
+"6.6p4/division" = "Reject evaluated constant division and remainder by zero."
+"6.6p4/shifts" = "Reject invalid shift counts and invalid signed left shifts."
+"6.6p8/integers" = "Evaluate integer constants for enums, cases and array bounds."
+"6.6p8/lazy" = "Short-circuit logical and conditional constant expressions."
+
+[gap]
+"6.6p9/address" = "Initialize a static function pointer from a function designator."
+
+[unimplemented]
+"6.6/named" = "Evaluate named constexpr constants."

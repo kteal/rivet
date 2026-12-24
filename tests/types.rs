@@ -1,5 +1,7 @@
 use rivet::types::{FunctionType, IntegerProperties, IntegerRank, Type, TypeTable};
 
+// C23: 5.2.5.3.2/widths, 6.2.5/integers
+// ABI: ABI.2/layout
 #[test]
 fn rv32_integer_properties_match_storage_and_rank() {
     let types = TypeTable::default();
@@ -34,6 +36,7 @@ fn rv32_integer_properties_match_storage_and_rank() {
     }
 }
 
+// C23: 6.3.1.1/rank
 #[test]
 fn integer_rank_increases_even_when_int_and_long_have_equal_width() {
     assert!(IntegerRank::Bool < IntegerRank::Char);
@@ -66,6 +69,7 @@ fn non_integer_types_have_no_integer_properties() {
     }
 }
 
+// C23: 6.2.5/void, 6.2.6.1/storage
 #[test]
 fn object_storage_requires_a_complete_object_type() {
     let types = TypeTable::default();
@@ -83,6 +87,7 @@ fn object_storage_requires_a_complete_object_type() {
     );
 }
 
+// C23: 6.3.2.3/void
 #[test]
 fn void_pointer_converts_both_ways_with_pointer_to_incomplete_array() {
     let generic = Type::Pointer(Box::new(Type::Void));
@@ -93,6 +98,7 @@ fn void_pointer_converts_both_ways_with_pointer_to_incomplete_array() {
     assert!(array_ptr.is_assignable_from(&generic));
 }
 
+// C23: 6.3.1.1/promotions
 #[test]
 fn rv32_characters_promote_to_int() {
     for ty in [Type::Char, Type::SignedChar, Type::UnsignedChar] {
@@ -100,6 +106,7 @@ fn rv32_characters_promote_to_int() {
     }
 }
 
+// C23: 6.3.1.1/rank
 #[test]
 fn promotion_preserves_int_and_long_signedness_and_rank() {
     for ty in [Type::Int, Type::UnsignedInt, Type::Long, Type::UnsignedLong] {
@@ -107,6 +114,7 @@ fn promotion_preserves_int_and_long_signedness_and_rank() {
     }
 }
 
+// C23: 6.3.1.8/integer
 #[test]
 fn rv32_usual_arithmetic_conversions_are_symmetric() {
     use Type::{Int, Long, UnsignedInt, UnsignedLong};
@@ -131,6 +139,7 @@ fn rv32_usual_arithmetic_conversions_are_symmetric() {
     }
 }
 
+// C23: 6.2.6.2/representations, 6.3.1.3/narrowing
 #[test]
 fn integer_conversion_uses_destination_width_and_signedness() {
     for (ty, input, expected) in [
@@ -147,6 +156,7 @@ fn integer_conversion_uses_destination_width_and_signedness() {
     }
 }
 
+// C23: 6.3.1.1/promotions
 #[test]
 fn rv32_bool_promotes_to_int_and_has_byte_alignment() {
     assert_eq!(Type::Bool.promoted(), Some(Type::Int));
@@ -161,6 +171,8 @@ fn bool_conversion_tests_the_full_value_before_narrowing() {
     }
 }
 
+// C23: 5.2.5.3.2/widths
+// ABI: ABI.2/layout
 #[test]
 fn rv32_shorts_are_halfwords_and_promote_to_int() {
     let types = TypeTable::default();

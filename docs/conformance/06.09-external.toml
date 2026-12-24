@@ -1,0 +1,17 @@
+title = "External definitions"
+domain = "language"
+
+[pages]
+"6.9.1" = 172
+"6.9.2" = 172
+"6.9.3" = 174
+
+[supported]
+"6.9.1/definitions" = "Handle multiple functions and reject duplicate definitions."
+"6.9.2/parameters" = "Bind named parameters and reject redeclarations in function scope."
+"6.9.2/definitions" = "Match prototypes and definitions including void aliases."
+"6.9.3/objects" = "Initialize and update file-scope scalar objects."
+
+[gap]
+"6.9.2/unnamed" = "Permit unused unnamed parameters in function definitions."
+"6.9.3/tentative" = "Merge compatible tentative definitions in one translation unit."

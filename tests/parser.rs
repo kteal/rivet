@@ -192,6 +192,7 @@ fn parses_basic_main_function() {
     ));
 }
 
+// C23: 6.7.7.4/prototypes
 #[test]
 fn parses_function_prototype_with_unnamed_parameter() {
     let program = parse_source("int helper(int); int main() { return helper(3); }");
@@ -209,6 +210,7 @@ fn parses_function_prototype_with_unnamed_parameter() {
     assert_eq!(function.params[0].name_span, None);
 }
 
+// C23: 6.7.7.4/prototypes
 #[test]
 fn parses_function_prototype_with_unnamed_pointer_parameter() {
     let program = parse_source("int helper(int *, char **); int main() { return 0; }");
@@ -330,6 +332,7 @@ fn parses_array_global_declaration_with_initializer_list() {
     assert_eq!(elements.len(), 3);
 }
 
+// C23: 6.4.4.2/decimal
 #[test]
 fn parses_integer_literal_suffixes() {
     let body = main_body("int main() { 1U; 2u; 3L; 4l; 5UL; 6ul; 7LU; 8lu; return 0; }");
@@ -459,6 +462,7 @@ fn parses_function_calls() {
     assert!(matches!(right.as_ref(), Expr::IntLiteral { value: 2, .. }));
 }
 
+// C23: 6.5.3.3/indirect
 #[test]
 fn parses_function_pointer_calls_as_postfix_calls() {
     let expr = only_return_expr("int main() { return fp(3); }");
@@ -475,6 +479,7 @@ fn parses_function_pointer_calls_as_postfix_calls() {
     assert!(matches!(args[0], Expr::IntLiteral { value: 3, .. }));
 }
 
+// C23: 6.5.3.3/indirect
 #[test]
 fn parses_explicitly_dereferenced_function_pointer_calls() {
     let expr = only_return_expr("int main() { return (*fp)(3); }");
@@ -515,6 +520,7 @@ fn parses_expression_and_empty_statements() {
     ));
 }
 
+// C23: 6.4.4.5/characters
 #[test]
 fn parses_char_literals_as_int_literals() {
     let body = main_body("int main() { char c = '\\n'; return 'A'; }");
@@ -585,6 +591,7 @@ fn parses_variable_declarations() {
     assert_eq!(second_decl.declarators[0].initializer, None);
 }
 
+// C23: 6.7.1/groups
 #[test]
 fn parses_multiple_local_declarators() {
     let body = main_body("int main() { int a, *p, arr[4]; return 0; }");
@@ -630,6 +637,7 @@ fn parses_prefix_postfix_and_unary_expressions() {
     ));
 }
 
+// C23: 6.5.18/sequencing
 #[test]
 fn comma_is_left_associative_and_binds_more_loosely_than_assignment() {
     let expr = only_return_expr("int main() { return x = 1, y = 2, x + y; }");
@@ -654,6 +662,7 @@ fn comma_is_left_associative_and_binds_more_loosely_than_assignment() {
     assert!(matches!(*right, Expr::Assign { .. }));
 }
 
+// C23: 6.5.1/precedence
 #[test]
 fn parses_expression_precedence() {
     let expr = only_return_expr("int main() { return 1 + 2 * 3; }");
@@ -768,6 +777,7 @@ fn conditional_requires_colon() {
     assert_eq!(err.span.end, semicolon + 1);
 }
 
+// C23: 6.5.1/precedence, 6.5.7/integer
 #[test]
 fn parses_left_associative_arithmetic() {
     let expr = only_return_expr("int main() { return 5 - 2 - 1; }");
@@ -862,6 +872,7 @@ fn parses_compound_assignment_to_non_variable_expression() {
     assert!(matches!(value.as_ref(), Expr::IntLiteral { value: 3, .. }));
 }
 
+// C23: 6.8.7.1/jumps
 #[test]
 fn parses_loop_and_jump_statements() {
     let body = main_body(
@@ -881,11 +892,13 @@ fn parses_bare_return_statement() {
     assert!(matches!(statement, Statement::Return { expr: None, .. }));
 }
 
+// C23: 6.8.2/labels
 #[test]
 fn parses_switch_with_case_and_default_labels() {
     parse_source("int main() { int x = 1; switch (x) { case 0: return 10; default: return 20; } }");
 }
 
+// C23: 6.8.2/labels
 #[test]
 fn parses_stacked_case_labels_as_nested_statements() {
     let statement = only_statement("int main() { switch (x) { case 1: case 2: return 10; } }");
@@ -915,6 +928,7 @@ fn parses_switch_body_as_a_general_statement() {
     assert!(matches!(body.as_ref(), Statement::Case { .. }));
 }
 
+// C23: 6.8.6.4/for
 #[test]
 fn parses_for_loop_clause_shapes() {
     let body = main_body(
@@ -1016,6 +1030,7 @@ fn rejects_malformed_control_flow_statements() {
     );
 }
 
+// C23: 6.8.1/blocks
 #[test]
 fn parses_block_statements() {
     let body = main_body("int main() { { int x = 1; { x += 2; } } return x; }");
@@ -1024,6 +1039,7 @@ fn parses_block_statements() {
     assert!(matches!(body[1], Statement::Return { .. }));
 }
 
+// C23: 6.8.3/mixed
 #[test]
 fn parses_declarations_mixed_with_statements() {
     let body = main_body("int main() { int x = 1; x = x + 1; int y = x + 2; return y; }");
@@ -1090,6 +1106,7 @@ fn parses_dereference_assignment_expression_statement() {
     assert!(matches!(value.as_ref(), Expr::IntLiteral { value: 42, .. }));
 }
 
+// C23: 6.7.7.2/pointers
 #[test]
 fn parses_pointer_local_declarations() {
     let program =
@@ -1125,6 +1142,7 @@ fn parses_signed_type_specifiers() {
     assert_eq!(single_decl(&body[3]).base_ty, ParsedType::Long);
 }
 
+// C23: 6.7.7.3/arrays
 #[test]
 fn parses_array_local_declarations() {
     let program =
@@ -1146,6 +1164,7 @@ fn parses_array_local_declarations() {
     }
 }
 
+// C23: 6.7.7.1/grouping
 #[test]
 fn preserves_parenthesized_declarator_groups() {
     let program = parse_source("int main() { int (x); int ((*p)); return 0; }");
@@ -1163,6 +1182,7 @@ fn preserves_parenthesized_declarator_groups() {
     );
 }
 
+// C23: 6.7.7.1/grouping
 #[test]
 fn parenthesized_pointer_to_array_differs_from_array_of_pointers() {
     let program = parse_source("int main() { int (*p)[3]; int *q[3]; return 0; }");
@@ -1181,6 +1201,7 @@ fn parenthesized_pointer_to_array_differs_from_array_of_pointers() {
     assert_name(array_inner(inner, Some(&array_bound(3, 33))), "q");
 }
 
+// C23: 6.7.7.2/pointers
 #[test]
 fn parses_parenthesized_function_pointer_declaration() {
     let program = parse_source("int main() { int (*fp)(int, char *); return 0; }");
@@ -1226,6 +1247,7 @@ fn parses_array_initializer_list() {
     assert!(matches!(values[2], Expr::IntLiteral { value: 3, .. }));
 }
 
+// C23: 6.7.11p1/lists
 #[test]
 fn parses_array_initializer_list_with_trailing_comma() {
     let program = parse_source("int main() { char buf[3] = {1, 2, 3,}; return 0; }");
@@ -1242,6 +1264,7 @@ fn parses_array_initializer_list_with_trailing_comma() {
     assert!(matches!(values[2], Expr::IntLiteral { value: 3, .. }));
 }
 
+// C23: 6.7.11p1/lists
 #[test]
 fn parses_empty_array_initializer_list() {
     let program = parse_source("int main() { int nums[2] = {}; return 0; }");
@@ -1266,6 +1289,7 @@ fn parses_array_of_pointers_declaration() {
     assert_name(array_inner(inner, Some(&array_bound(4, 24))), "bufs");
 }
 
+// C23: 6.7.4.1/const
 #[test]
 fn parses_const_arg() {
     let program = parse_source("unsigned long f(const unsigned char *buf) { return buf[0];}");
@@ -1281,6 +1305,7 @@ fn parses_const_arg() {
     assert_eq!(function.params[0].name.as_deref(), Some("buf"));
 }
 
+// C23: 6.7.4.1/const
 #[test]
 fn parses_const_decl() {
     let program =
@@ -1297,6 +1322,7 @@ fn parses_const_decl() {
     assert_eq!(function.params[0].name.as_deref(), Some("buf"));
 }
 
+// C23: 6.5.5/scalar, 6.7.8/abstract
 #[test]
 fn parses_scalar_cast_expressions() {
     let expr = only_return_expr("int main() { return (unsigned)1; }");
@@ -1376,6 +1402,7 @@ fn address_of_can_start_a_for_initializer() {
     ));
 }
 
+// C23: 6.5.4.4/size, 6.7.8/abstract
 #[test]
 fn parses_sizeof_type_and_expression_forms() {
     let type_expr = only_return_expr("int main() { return sizeof(int); }");
@@ -1408,6 +1435,7 @@ fn parses_string_literal_expressions() {
     assert_eq!(bytes, b"abc".to_vec());
 }
 
+// C23: 5.1.1.2/concatenate
 #[test]
 fn parses_adjacent_string_literals_as_one_expression() {
     let expr = only_return_expr("int main() { return \"foo\" \"bar\"; }");
@@ -1418,6 +1446,7 @@ fn parses_adjacent_string_literals_as_one_expression() {
     assert_eq!(bytes, b"foobar".to_vec());
 }
 
+// C23: 6.5.3.1/chaining
 #[test]
 fn parses_string_literal_postfix_indexing() {
     let expr = only_return_expr("int main() { return \"abc\"[1]; }");
@@ -1528,6 +1557,7 @@ fn parses_typedef_declarations() {
     assert_eq!(function.name, "main");
 }
 
+// C23: 6.7.9/aliases
 #[test]
 fn parses_multiple_typedef_declarators() {
     let program = parse_source("typedef unsigned long uLong, *uLongp;\nint main() { return 0; }");
@@ -1596,6 +1626,7 @@ fn assert_int_x_char_y_fields(fields: &[DeclarationGroup]) {
     }
 }
 
+// C23: 6.7.3.2/fields
 #[test]
 fn comma_separated_struct_fields_share_one_declaration_group() {
     let program = parse_source("struct Box { struct { int x; } a, *p; };");
@@ -1815,6 +1846,7 @@ fn parses_pointer_struct_member_access() {
     assert_eq!(field, "ptr");
 }
 
+// C23: 6.5.3.1/chaining
 #[test]
 fn parses_member_access_as_postfix_expression() {
     let expr = only_return_expr("int main() { return ctx->ptr[0]; }");
@@ -1909,6 +1941,7 @@ fn object_declaration_shadows_typedef_name() {
     assert!(matches!(return_expr(&body[1]), Expr::Variable { name, .. } if name == "T"));
 }
 
+// C23: 6.2.1/typedef
 #[test]
 fn parameter_name_shadows_typedef_name_in_function_body() {
     let program = parse_source("typedef int T; int main(int T) { return T; }");
@@ -1921,6 +1954,7 @@ fn parameter_name_shadows_typedef_name_in_function_body() {
     ));
 }
 
+// C23: 6.2.1/typedef, 6.8.6.1/scope
 #[test]
 fn for_init_object_name_scope_is_restored_after_loop() {
     let body = main_body(
@@ -1940,6 +1974,7 @@ fn rejects_duplicate_typedef_names() {
     assert_eq!(err.message, "duplicate typedef with name 'uLong'");
 }
 
+// C23: 6.7.3.3/enums
 #[test]
 fn parses_anonymous_enum_object() {
     let program = parse_source("enum { A, B = 4, C, } value;\nint main() { return 0; }");
@@ -1969,6 +2004,7 @@ fn parses_anonymous_enum_object() {
     assert!(enumerators[2].value.is_none());
 }
 
+// C23: 6.7.3.3/enums
 #[test]
 fn parses_named_enum_definition_and_reference() {
     let program = parse_source(
@@ -2002,6 +2038,7 @@ fn parses_named_enum_definition_and_reference() {
     );
 }
 
+// C23: 6.7.3.3/enums
 #[test]
 fn parses_standalone_enum_definition() {
     let program =
@@ -2041,6 +2078,7 @@ fn rejects_empty_enum_definition() {
     assert_eq!(err.message, "enum must have at least one enumerator");
 }
 
+// C23: 6.7.3.1/short
 #[test]
 fn parses_short_with_implicit_signedness() {
     for spec in ["short", "short int", "int short"] {
@@ -2049,6 +2087,7 @@ fn parses_short_with_implicit_signedness() {
     }
 }
 
+// C23: 6.7.3.1/short
 #[test]
 fn parses_short_with_explicit_signedness_in_either_order() {
     for (sign, expected) in [
@@ -2068,6 +2107,7 @@ fn parses_short_with_explicit_signedness_in_either_order() {
     }
 }
 
+// C23: 6.7.3.1/combinations
 #[test]
 fn rejects_conflicting_short_specifiers() {
     for spec in [
@@ -2101,6 +2141,7 @@ fn boolean_literals_can_start_statements_and_preserve_their_spans() {
     }
 }
 
+// C23: 6.7.3.1/bool
 #[test]
 fn both_bool_spellings_declare_the_same_type() {
     for spec in ["bool", "_Bool"] {
@@ -2109,6 +2150,7 @@ fn both_bool_spellings_declare_the_same_type() {
     }
 }
 
+// C23: 6.7.3.1/bool
 #[test]
 fn rejects_signedness_and_width_modifiers_on_bool() {
     for spec in ["unsigned bool", "bool signed", "short bool", "_Bool long"] {
@@ -2121,6 +2163,7 @@ fn mixing_bool_spellings_reports_the_duplicate_specifier() {
     assert_duplicate_specifier_span("bool _Bool x;", "_Bool");
 }
 
+// C23: 6.7.3.1/combinations
 #[test]
 fn rejects_repeated_builtin_specifiers_unsigned() {
     assert_duplicate_specifier_span("unsigned unsigned int x;", "unsigned");
@@ -2136,12 +2179,14 @@ fn rejects_repeated_builtin_specifiers_void() {
     assert_duplicate_specifier_span("void void *x;", "void");
 }
 
+// C23: 6.7.4.1/const
 #[test]
 fn repeated_const_qualifiers_are_allowed() {
     let decl = only_statement("int main(void) { const unsigned const short x; }");
     assert_eq!(single_decl(&decl).base_ty, ParsedType::UnsignedShort);
 }
 
+// C23: 6.7.3.1/char
 #[test]
 fn char_specifiers_preserve_the_character_base_type() {
     for (spec, expected) in [
@@ -2154,12 +2199,14 @@ fn char_specifiers_preserve_the_character_base_type() {
     }
 }
 
+// C23: 6.7.3.1/combinations
 #[test]
 fn conflicting_widths_report_a_width_error() {
     let err = parse_source_err("int main(void) { short long x; }");
     assert!(err.message.contains("width"), "{}", err.message);
 }
 
+// C23: 6.7.3.1/int
 #[test]
 fn bare_signedness_specifiers_select_the_corresponding_int_type() {
     for (spec, expected) in [

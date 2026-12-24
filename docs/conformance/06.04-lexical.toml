@@ -1,0 +1,61 @@
+title = "Lexical elements"
+domain = "language"
+
+[pages]
+"6.4" = 65
+"6.4.1" = 66
+"6.4.2.1" = 67
+"6.4.2.2" = 68
+"6.4.3" = 69
+"6.4.4.1" = 70
+"6.4.4.2" = 70
+"6.4.4.3" = 73
+"6.4.4.4" = 76
+"6.4.4.5" = 76
+"6.4.4.6" = 79
+"6.4.5" = 80
+"6.4.6" = 81
+"6.4.7" = 82
+"6.4.8" = 83
+"6.4.9" = 83
+
+[supported]
+"6.4/longest" = "Distinguish compound operators from shorter token prefixes."
+"6.4.2.1/identifiers" = "Match keywords only at identifier boundaries."
+"6.4.4.1/types" = "Select integer constant types from literal spelling."
+"6.4.4.2/decimal" = "Recognize decimal U, L and UL suffixes."
+"6.4.4.2/hexadecimal" = "Select hexadecimal types including unsigned candidates."
+"6.4.4.4/enumerators" = "Refer to previously defined enumeration constants."
+"6.4.4.5/characters" = "Give ordinary single-character constants integer values."
+"6.4.4.5/simple" = "Decode simple escapes and reject unknown escapes."
+"6.4.4.5/octal" = "Decode up to three octal digits and check byte range."
+"6.4.4.5/hex" = "Consume hexadecimal escapes and check byte range."
+"6.4.4.6/boolean" = "Recognize true and false as boolean constants."
+"6.4.5/strings" = "Store ordinary strings as bytes with a terminating zero."
+"6.4.5/storage" = "Place string data in static storage."
+"6.4.5/malformed" = "Reject malformed ordinary strings."
+"6.4.7/headers" = "Recognize angle and quoted header names."
+"6.4.9/comments" = "Skip line and block comments without losing division tokens."
+"6.4.9/unterminated" = "Diagnose an unterminated block comment."
+
+[partial]
+"6.4.1/keywords" = "Recognize boolean, loop, switch and enum keywords."
+"6.4.6/operators" = "Recognize multi-character operator punctuators."
+
+[gap]
+"6.4.4.2/octal" = "Interpret a leading zero as octal."
+"6.4.4.2/binary" = "Accept binary constants with a 0b prefix."
+
+[unimplemented]
+"6.4.2.1/unicode" = "Recognize extended Unicode identifiers."
+"6.4.2.2/predefined" = "Provide the predefined function name identifier."
+"6.4.3/universal" = "Decode universal character names."
+"6.4.4.2/separators" = "Allow digit separators and bit-precise suffixes."
+"6.4.4.3/floating" = "Tokenize floating constants."
+"6.4.4.5/multichar" = "Handle implementation-defined multicharacter constants."
+"6.4.4.6/nullptr" = "Recognize the nullptr constant."
+"6.4.5/prefixes" = "Support wide and UTF-prefixed literals."
+"6.4.6/digraphs" = "Accept alternative punctuator spellings."
+
+[unaudited]
+"6.4.8/numbers" = "Preserve preprocessing numbers until token conversion."

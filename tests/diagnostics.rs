@@ -29,6 +29,7 @@ fn assert_diagnostic_contains(name: &str, source: &str, expected_stderr: &str) {
     );
 }
 
+// C23: 5.1.1.3/diagnostics
 #[test]
 fn lex_errors_include_filename_line_and_column() {
     let stderr = run_diagnostic_case("lex-error-location", "int main() {\n    return @;\n}\n");
@@ -43,6 +44,7 @@ fn lex_errors_include_filename_line_and_column() {
     );
 }
 
+// C23: 5.1.1.3/diagnostics
 #[test]
 fn parse_errors_include_filename_line_and_column() {
     let stderr = run_diagnostic_case(
@@ -60,6 +62,7 @@ fn parse_errors_include_filename_line_and_column() {
     );
 }
 
+// C23: 5.1.1.3/diagnostics
 #[test]
 fn semantic_errors_include_filename_line_and_column() {
     let stderr = run_diagnostic_case(

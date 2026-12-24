@@ -1,0 +1,45 @@
+title = "Scope, linkage and types"
+domain = "language"
+
+[pages]
+"6.2.1" = 48
+"6.2.2" = 49
+"6.2.3" = 50
+"6.2.4" = 50
+"6.2.5" = 51
+"6.2.6.1" = 55
+"6.2.6.2" = 55
+"6.2.7" = 56
+"6.2.8" = 58
+"6.2.9" = 58
+
+[supported]
+"6.2.1/blocks" = "Restore outer bindings after leaving a block."
+"6.2.1/typedef" = "Restore typedef names after parameter and loop scopes."
+"6.2.1/visibility" = "Make declarators visible in order, including their own initializer."
+"6.2.2/internal" = "Keep static functions and objects local to their translation unit."
+"6.2.2/external" = "Accept an extern function declaration."
+"6.2.3/tags" = "Separate tags from ordinary names and restore shadowed tags."
+"6.2.3/members" = "Keep member names separate from typedef names."
+"6.2.4/automatic" = "Allocate independent automatic storage for local variables."
+"6.2.4/static" = "Preserve file-scope storage and its initial value."
+"6.2.5/void" = "Reject void as an object type."
+"6.2.5/enum" = "Use int-compatible storage for small enumerations on RV32."
+"6.2.5/wrapping" = "Wrap unsigned calculations at the destination width."
+"6.2.6.1/storage" = "Size composite objects including internal padding."
+"6.2.7/compatibility" = "Compare prototypes with function definitions."
+"6.2.8/alignment" = "Align objects after narrower globals."
+
+[partial]
+"6.2.5/integers" = "Model signed and unsigned integer families through long."
+"6.2.6.2/representations" = "Verify integer representations through narrow signed conversions."
+
+[gap]
+"6.2.1/hiding" = "Hide a global function behind a nearer typedef."
+
+[unimplemented]
+"6.2.4/thread" = "Provide thread storage duration."
+
+[unaudited]
+"6.2.7/composite" = "Form composite array types across compatible redeclarations."
+"6.2.9/encodings" = "Distinguish execution encodings for prefixed literals."

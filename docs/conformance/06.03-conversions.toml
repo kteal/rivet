@@ -1,0 +1,39 @@
+title = "Conversions"
+domain = "language"
+
+[pages]
+"6.3.1.1" = 59
+"6.3.1.2" = 60
+"6.3.1.3" = 60
+"6.3.1.4" = 60
+"6.3.1.5" = 61
+"6.3.1.6" = 61
+"6.3.1.7" = 61
+"6.3.1.8" = 61
+"6.3.2.1" = 62
+"6.3.2.2" = 63
+"6.3.2.3" = 63
+
+[supported]
+"6.3.1.1/rank" = "Preserve the distinct ranks of equal-width int and long."
+"6.3.1.1/promotions" = "Promote character, boolean and short operands to int."
+"6.3.1.2/scalars" = "Convert scalar values to bool before narrowing."
+"6.3.1.3/narrowing" = "Truncate to unsigned destination width and clear upper bits."
+"6.3.1.3/signed" = "Apply RV32 signed narrowing to returns and assignments."
+"6.3.1.8/integer" = "Compute the common integer type for mixed ranks and signs."
+"6.3.2.1/lvalues" = "Load lvalues in value contexts and preserve assignment targets."
+"6.3.2.1/decay" = "Decay arrays and strings to pointers in arguments and initializers."
+"6.3.2.1/exceptions" = "Keep array types under address-of and sizeof."
+"6.3.2.1/functions" = "Convert function designators to pointers."
+"6.3.2.2/discard" = "Discard unused expression values."
+"6.3.2.3/void" = "Round-trip object pointers through void pointers."
+"6.3.2.3/null" = "Convert zero integer constant expressions to null pointers."
+"6.3.2.3/casts" = "Support explicit integer and pointer casts on RV32."
+"6.3.2.3/objects" = "Cast between object pointer types."
+
+[unimplemented]
+"6.3.1.4/integer" = "Convert between real floating and integer types."
+"6.3.1.5/precision" = "Convert between floating precisions."
+"6.3.1.6/complex" = "Convert between complex types."
+"6.3.1.7/real" = "Convert between real and complex types."
+"6.3.1.8/floating" = "Compute common arithmetic types involving floating operands."

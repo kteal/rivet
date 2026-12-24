@@ -1,0 +1,114 @@
+title = "Expressions"
+domain = "language"
+
+[pages]
+"6.5.1" = 85
+"6.5.2" = 86
+"6.5.2.1" = 87
+"6.5.3.1" = 87
+"6.5.3.2" = 88
+"6.5.3.3" = 88
+"6.5.3.4" = 89
+"6.5.3.5" = 91
+"6.5.3.6" = 91
+"6.5.4.1" = 94
+"6.5.4.2" = 94
+"6.5.4.3" = 95
+"6.5.4.4" = 95
+"6.5.5" = 96
+"6.5.6" = 97
+"6.5.7" = 97
+"6.5.8" = 99
+"6.5.9" = 99
+"6.5.10" = 100
+"6.5.11" = 101
+"6.5.12" = 101
+"6.5.13" = 102
+"6.5.14" = 102
+"6.5.15" = 102
+"6.5.16" = 103
+"6.5.17.1" = 104
+"6.5.17.2" = 104
+"6.5.17.3" = 106
+"6.5.18" = 107
+
+[supported]
+"6.5.1/precedence" = "Respect precedence and left associativity in arithmetic and comparisons."
+"6.5.2/parentheses" = "Group expressions inside parentheses."
+"6.5.2/identifiers" = "Reject references to undeclared objects."
+"6.5.3.1/chaining" = "Compose postfix operators on member and string expressions."
+"6.5.3.2/indexing" = "Read and write indexed elements and reject noninteger indices."
+"6.5.3.2p3/rows" = "Preserve row stride for local two-dimensional arrays."
+"6.5.3.3/direct" = "Call functions with zero or more integer arguments."
+"6.5.3.3/indirect" = "Call function pointers directly and after dereferencing."
+"6.5.3.3p2/arguments" = "Check argument counts and convert arguments to parameter types."
+"6.5.3.4/access" = "Resolve member offsets for direct and pointer access."
+"6.5.3.4/lvalue" = "Write to members through object and pointer expressions."
+"6.5.3.4/diagnostics" = "Reject incorrect bases and missing members."
+"6.5.3.5/postfix" = "Return the old value and update the operand once."
+"6.5.4.1/prefix" = "Update a modifiable operand before yielding its value."
+"6.5.4.2/address" = "Form pointers to addressable operands."
+"6.5.4.2/indirection" = "Read and write through typed pointers."
+"6.5.4.3/negative" = "Apply unary minus after promotion."
+"6.5.4.3/complement" = "Preserve promoted width under bitwise complement."
+"6.5.4.3/logical" = "Return int zero or one for logical negation."
+"6.5.4.4/size" = "Measure scalar, pointer, string and array sizes."
+"6.5.4.4/unevaluated" = "Skip side effects in a non-VLA sizeof operand."
+"6.5.5/scalar" = "Parse scalar casts and assign the destination type."
+"6.5.6/arithmetic" = "Multiply integers and compute signed and unsigned quotients and remainders."
+"6.5.6/constraints" = "Reject multiplication of a pointer and integer."
+"6.5.7/integer" = "Add and subtract integer operands."
+"6.5.7/scaling" = "Scale pointer offsets by element size."
+"6.5.7/addition" = "Reject addition of two pointers."
+"6.5.8/shifts" = "Promote operands and use the left operand type for shifts."
+"6.5.9/order" = "Compare arithmetic operands after conversion."
+"6.5.9/pointers" = "Order compatible object pointers and check compatibility."
+"6.5.10/equality" = "Compare integers after the usual conversions."
+"6.5.10/pointers" = "Compare compatible pointers, void pointers and null pointer constants."
+"6.5.11/and" = "Apply bitwise AND to integer operands."
+"6.5.12/xor" = "Apply bitwise exclusive OR."
+"6.5.13/or" = "Apply bitwise inclusive OR."
+"6.5.14/and" = "Short-circuit logical AND and yield a normalized result."
+"6.5.15/or" = "Short-circuit logical OR and yield a normalized result."
+"6.5.16p1/nesting" = "Parse nested `?:` operators right to left."
+"6.5.16p1/colon" = "Diagnose a missing colon."
+"6.5.16p2/integer" = "Accept an integer condition."
+"6.5.16p2/pointer" = "Accept a pointer condition."
+"6.5.16p2/struct" = "Diagnose a struct condition."
+"6.5.16p3/operands" = "Reject incompatible pointers and pointer/nonzero integer pairs."
+"6.5.16p5/selection" = "Evaluate the condition once and run only the selected branch."
+"6.5.16p5/sequencing" = "Sequence the condition before the chosen branch."
+"6.5.16p5/enum" = "Skip unselected `1 / 0` in enum initializers."
+"6.5.16p5/global" = "Skip unselected `1 / 0` in global initializers."
+"6.5.16p6/promotion" = "Promote narrow integers when computing the result type."
+"6.5.16p6/conversion" = "Convert a selected negative `int` to `unsigned int`."
+"6.5.16p7/pointers" = "Resolve `int *` paired with `0`, `int *` or `void *`."
+"6.5.17.1p2/modifiable" = "Require an assignable left operand."
+"6.5.17.2/results" = "Return the converted value from a right-associative assignment."
+"6.5.17.2/pointers" = "Reject incompatible implicit pointer assignments."
+"6.5.17.3/compound" = "Apply compound operations through locals and dereferences."
+"6.5.18/sequencing" = "Sequence comma operands and return the right operand."
+
+[gap]
+"6.5.3.2p1/reversed" = "Accept the integer operand before the pointer in a subscript."
+"6.5.4.3/plus" = "Promote a narrow operand under unary plus."
+"6.5.4.4p1/incomplete" = "Diagnose sizeof on an incomplete struct before layout."
+"6.5.4.4p1/function" = "Diagnose sizeof on a function designator before layout."
+"6.5.5/void" = "Permit an explicit cast to void."
+"6.5.7/difference" = "Return element distance for pointers into the same array."
+"6.5.16p6/struct" = "Read a field from the selected struct."
+"6.5.17.1p2/const" = "Reject writes through const-qualified lvalues."
+
+[unimplemented]
+"6.5.2.1/generic" = "Select a generic association with _Generic."
+"6.5.3.3/variadic" = "Apply default argument promotions in variadic calls."
+"6.5.3.6/literals" = "Form compound literals."
+"6.5.4.4/alignment" = "Evaluate alignof expressions."
+"6.5.16p3/union" = "Accept compatible union operands."
+"6.5.16p4/decimal" = "Reject mixed decimal and binary floating operands."
+"6.5.16p7/nullptr" = "Preserve `nullptr_t` for two `nullptr_t` operands."
+"6.5.17.2/structs" = "Copy compatible structures by value."
+
+[unaudited]
+"6.5.16p6/void" = "Preserve `void` for two `void` operands."
+"6.5.16p7/qualifiers" = "Combine qualifiers from both pointed-to types."

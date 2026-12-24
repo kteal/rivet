@@ -212,6 +212,7 @@ fn lexes_commas_in_parameter_and_argument_lists() {
     );
 }
 
+// C23: 6.4.6/operators
 #[test]
 fn lexes_comparison_operators() {
     let tokens =
@@ -298,6 +299,7 @@ fn lexes_unary_operators() {
     );
 }
 
+// C23: 6.4.6/operators
 #[test]
 fn lexes_bitwise_operators() {
     let tokens = lex_with_struct("return a & b | c ^ d << 2 >> 1;").expect("lexing should succeed");
@@ -331,6 +333,7 @@ fn lexes_bitwise_operators() {
     );
 }
 
+// C23: 6.4.6/operators
 #[test]
 fn lexes_compound_assignment_operators() {
     let tokens = lex_with_struct(
@@ -426,6 +429,7 @@ fn lexes_compound_assignment_operators() {
     );
 }
 
+// C23: 6.4.6/operators
 #[test]
 fn lexes_increment_and_decrement_operators() {
     let tokens = lex_with_struct("x++; ++x; x--; --x;").expect("lexing should succeed");
@@ -450,6 +454,7 @@ fn lexes_increment_and_decrement_operators() {
     );
 }
 
+// C23: 6.4/longest
 #[test]
 fn lexes_shift_operators_separately_from_comparisons() {
     let tokens =
@@ -525,6 +530,7 @@ fn lexes_do_keyword() {
     );
 }
 
+// C23: 6.4.1/keywords, 6.4.4.6/boolean
 #[test]
 fn lexes_both_bool_spellings_and_boolean_literals() {
     let tokens = lex_with_struct("bool _Bool true false").unwrap();
@@ -540,6 +546,7 @@ fn lexes_both_bool_spellings_and_boolean_literals() {
     );
 }
 
+// C23: 5.2.1/characters, 6.4.2.1/identifiers
 #[test]
 fn boolean_keyword_prefixes_remain_part_of_identifiers() {
     for name in ["boolean", "_BoolFlag", "true_value", "falsehood"] {
@@ -598,6 +605,7 @@ fn lexes_char_literal_escapes() {
     );
 }
 
+// C23: 6.4.4.5/simple
 #[test]
 fn simple_escapes_decode_identically_in_character_and_string_literals() {
     for (escape, byte) in [
@@ -621,6 +629,7 @@ fn simple_escapes_decode_identically_in_character_and_string_literals() {
     }
 }
 
+// C23: 6.4.4.5/octal
 #[test]
 fn octal_escapes_decode_one_to_three_digits() {
     let tokens = lex_with_struct(r"'\7' '\12' '\101' '\377'").unwrap();
@@ -636,6 +645,7 @@ fn octal_escapes_decode_one_to_three_digits() {
     );
 }
 
+// C23: 6.4.4.5/octal
 #[test]
 fn octal_escapes_leave_non_octal_and_fourth_digits_in_the_string() {
     let tokens = lex_with_struct(r#""\128\1017\001""#).unwrap();
@@ -648,6 +658,7 @@ fn octal_escapes_leave_non_octal_and_fourth_digits_in_the_string() {
     );
 }
 
+// C23: 6.4.4.5/octal
 #[test]
 fn rejects_out_of_range_octal_escapes_at_the_escape_span() {
     for source in [r"'\400'", r#""abc\777""#] {
@@ -658,6 +669,7 @@ fn rejects_out_of_range_octal_escapes_at_the_escape_span() {
     }
 }
 
+// C23: 6.4.4.5/hex
 #[test]
 fn hex_escapes_consume_each_digit_once_and_stop_before_non_hex_chars() {
     let tokens = lex_with_struct(r#"'\x1' "\x41G\xfF""#).unwrap();
@@ -671,6 +683,7 @@ fn hex_escapes_consume_each_digit_once_and_stop_before_non_hex_chars() {
     );
 }
 
+// C23: 6.4.4.5/hex
 #[test]
 fn hex_escapes_allow_arbitrarily_many_leading_zeros() {
     let source = format!(r"'\x{}41'", "0".repeat(100));
@@ -678,6 +691,7 @@ fn hex_escapes_allow_arbitrarily_many_leading_zeros() {
     assert_eq!(tokens[0].kind, TokenKind::CharLiteral(65));
 }
 
+// C23: 6.4.4.5/hex
 #[test]
 fn hex_escapes_require_at_least_one_digit() {
     for source in [r"'\x'", r#""abc\xG""#] {
@@ -691,6 +705,7 @@ fn hex_escapes_require_at_least_one_digit() {
     }
 }
 
+// C23: 6.4.4.5/hex
 #[test]
 fn rejects_hex_escapes_larger_than_one_byte() {
     for source in [r"'\x100'", r#""\xFFFFFFFFFFFFFFFFFFFF""#] {
@@ -735,6 +750,7 @@ fn lexes_char_literal_spans() {
     );
 }
 
+// C23: 5.2.1/characters, 6.4.5/strings
 #[test]
 fn lexes_string_literals_as_bytes() {
     let tokens = lex_with_struct(r#""abc""#).expect("lexing should succeed");
@@ -745,6 +761,7 @@ fn lexes_string_literals_as_bytes() {
     );
 }
 
+// C23: 6.4.5/strings
 #[test]
 fn lexes_string_literal_escapes() {
     let tokens = lex_with_struct(r#""a\n\t\r\0\'\"\\b""#).expect("lexing should succeed");
@@ -814,6 +831,7 @@ fn rejects_unterminated_char_literal() {
     );
 }
 
+// C23: 6.4.4.5/simple
 #[test]
 fn rejects_unknown_char_literal_escape() {
     let err = lex_with_struct("'\\q'").expect_err("lexing should fail");
@@ -829,6 +847,7 @@ fn rejects_unknown_char_literal_escape() {
     );
 }
 
+// C23: 6.4.5/malformed
 #[test]
 fn rejects_unterminated_string_literal() {
     let err = lex_with_struct("\"abc").expect_err("lexing should fail");
@@ -844,6 +863,7 @@ fn rejects_unterminated_string_literal() {
     );
 }
 
+// C23: 6.4.5/malformed
 #[test]
 fn rejects_newline_in_string_literal() {
     let err = lex_with_struct("\"abc\n\"").expect_err("lexing should fail");
@@ -859,6 +879,7 @@ fn rejects_newline_in_string_literal() {
     );
 }
 
+// C23: 6.4.5/malformed
 #[test]
 fn rejects_unknown_string_literal_escape() {
     let err = lex_with_struct(r#""\q""#).expect_err("lexing should fail");
@@ -904,6 +925,7 @@ fn rejects_multi_character_literal() {
     );
 }
 
+// C23: 6.4.1/keywords
 #[test]
 fn lexes_break_and_continue_keywords() {
     let tokens = lex_with_struct("break; continue;").expect("lexing should succeed");
@@ -920,6 +942,7 @@ fn lexes_break_and_continue_keywords() {
     );
 }
 
+// C23: 6.4.1/keywords
 #[test]
 fn lexes_switch_case_and_default_keywords() {
     let tokens = lex_with_struct("switch case: default:")
@@ -981,6 +1004,7 @@ fn lexes_division_after_comment_handling() {
     );
 }
 
+// C23: 6.4.9/comments
 #[test]
 fn skips_line_comments() {
     let tokens = lex_with_struct("return 1; // comment").expect("lexing should succeed");
@@ -1000,6 +1024,7 @@ fn skips_line_comments() {
     );
 }
 
+// C23: 6.4.9/comments
 #[test]
 fn skips_block_comments() {
     let tokens = lex_with_struct("return /* comment */ 1;").expect("lexing should succeed");
@@ -1019,6 +1044,7 @@ fn skips_block_comments() {
     );
 }
 
+// C23: 6.4.9/comments
 #[test]
 fn skips_block_comments_with_stars_not_followed_by_slashes() {
     let tokens = lex_with_struct("return /* *a ** b* c */ 1;").expect("lexing should succeed");
@@ -1038,6 +1064,7 @@ fn skips_block_comments_with_stars_not_followed_by_slashes() {
     );
 }
 
+// C23: 6.4.9/comments
 #[test]
 fn skips_line_comment_after_division_expression() {
     let tokens =
@@ -1064,6 +1091,7 @@ fn skips_line_comment_after_division_expression() {
     );
 }
 
+// C23: 5.1.1.2/comments
 #[test]
 fn skips_block_comment_between_tokens_without_whitespace() {
     let tokens = lex_with_struct("return/* comment */1;").expect("lexing should succeed");
@@ -1122,6 +1150,7 @@ fn skips_empty_block_comments() {
     );
 }
 
+// C23: 6.4.9/unterminated
 #[test]
 fn rejects_unterminated_block_comment() {
     let source = "return /* unterminated";
@@ -1153,6 +1182,7 @@ fn rejects_unknown_characters() {
     );
 }
 
+// C23: 6.4/longest
 #[test]
 fn lexes_logical_and_or_operators() {
     let tokens = lex_with_struct("return 1 && 0 || 2;").expect("lexing should succeed");
@@ -1184,6 +1214,7 @@ fn lexes_logical_and_or_operators() {
     );
 }
 
+// C23: 6.4/longest
 #[test]
 fn lexes_single_bitwise_operators_after_logical_operator_support() {
     let tokens = lex_with_struct("return 6&3|1;").expect("lexing should succeed");
@@ -1215,6 +1246,7 @@ fn lexes_single_bitwise_operators_after_logical_operator_support() {
     );
 }
 
+// C23: 6.4.1/keywords
 #[test]
 fn lexes_enum_keyword() {
     let tokens = lex_with_struct("enum Mode { Auto };").expect("lexing should succeed");
@@ -1233,6 +1265,7 @@ fn lexes_enum_keyword() {
     );
 }
 
+// C23: 6.4.2.1/identifiers
 #[test]
 fn lexes_short_only_as_a_complete_keyword() {
     let tokens = lex_with_struct("unsigned short shorter;").expect("lexing should succeed");

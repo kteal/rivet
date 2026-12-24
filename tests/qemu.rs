@@ -79,21 +79,26 @@ fn qemu_adler32_do16_macro_ladder_returns_success() {
     run_qemu_file("tests/programs/adler/do16.c", 0);
 }
 
+// C23: 5.1.1.1/includes, 6.4.7/headers, 6.10.3/quoted
 #[test]
 fn qemu_adler32_full_harness_returns_success() {
     run_qemu_file("tests/programs/adler/full_harness.c", 0);
 }
 
+// C23: 7.4/isspace, 7.21/definitions, 7.26/strings
 #[test]
 fn qemu_inih_harness_returns_success() {
     run_qemu_libc_file("tests/programs/inih/harness.c", 0);
 }
 
+// C23: 6.10.3/quoted, 7.1/headers, 7.4/isspace, 7.21/definitions, 7.23/file
+// ABI: ABI.1/hosted
 #[test]
 fn qemu_inih_file_harness_returns_success() {
     run_qemu_libc_file("tests/programs/inih/file_harness.c", 0);
 }
 
+// C23: 5.1.2.3.4/termination, 6.10.3/angle, 7.23/io
 #[test]
 fn qemu_wc_default_counts_sample_file() {
     let output = run_qemu_libc_file_with_args("tests/programs/wc/rivet_wc.c", 0, &[]);
@@ -101,6 +106,7 @@ fn qemu_wc_default_counts_sample_file() {
     assert!(output.contains("4 6 37 tests/programs/wc/sample.txt\n0\n"));
 }
 
+// C23: 5.1.2.3.2/arguments
 #[test]
 fn qemu_wc_accepts_line_count_option() {
     let output = run_qemu_libc_file_with_args(
@@ -112,6 +118,8 @@ fn qemu_wc_accepts_line_count_option() {
     assert!(output.contains("4 tests/programs/wc/sample.txt\n0\n"));
 }
 
+// C23: 5.1.2.3.2/arguments, 7.23/io
+// ABI: ABI.1/hosted
 #[test]
 fn qemu_wc_accepts_multiple_files_and_total() {
     let output = run_qemu_libc_file_with_args(
@@ -129,6 +137,7 @@ fn qemu_wc_accepts_multiple_files_and_total() {
     assert!(output.contains("6 51 total\n0\n"));
 }
 
+// C23: 5.1.2.2/startup, 6.5.2/parentheses, 6.5.6/arithmetic, 6.5.7/integer
 #[test]
 fn qemu_return_and_arithmetic_programs_return_expected_values() {
     run_qemu_case("return-42", "int main() {\n    return 42;\n}\n", 42);
@@ -141,6 +150,7 @@ fn qemu_return_and_arithmetic_programs_return_expected_values() {
     run_qemu_case("div-rem", "int main() {\n    return 8 / 2 + 8 % 3;\n}\n", 6);
 }
 
+// C23: 6.5.1/precedence, 6.5.9/order, 6.5.10/equality
 #[test]
 fn qemu_comparison_programs_return_expected_values() {
     run_qemu_case("equal-true", "int main() {\n    return 5 == 5;\n}\n", 1);
@@ -221,6 +231,7 @@ fn qemu_pointer_comparison_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.4.3/negative
 #[test]
 fn qemu_unary_programs_return_expected_values() {
     run_qemu_case("unary-negation", "int main() {\n    return -5;\n}\n", 251);
@@ -238,6 +249,7 @@ fn qemu_unary_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.3/casts, 6.5.5/scalar
 #[test]
 fn qemu_cast_programs_return_expected_values() {
     run_qemu_case(
@@ -282,6 +294,7 @@ fn qemu_cast_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.4.4/size, 6.7.8/abstract
 #[test]
 fn qemu_sizeof_programs_return_expected_values() {
     run_qemu_case(
@@ -366,6 +379,7 @@ fn qemu_sizeof_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.3.4/access, 6.7.3.2/layout
 #[test]
 fn qemu_struct_member_programs_return_expected_values() {
     run_qemu_case(
@@ -405,6 +419,7 @@ fn qemu_struct_member_programs_return_expected_values() {
     );
 }
 
+// C23: 5.1.1.2/concatenate, 6.4.5/strings, 6.7.11p15/strings
 #[test]
 fn qemu_string_literal_programs_return_expected_values() {
     run_qemu_case(
@@ -489,6 +504,7 @@ fn qemu_string_literal_programs_return_expected_values() {
     );
 }
 
+// C23: 6.4.4.6/boolean
 #[test]
 fn qemu_bool_literals_have_boolean_size_and_values() {
     run_qemu_case(
@@ -498,6 +514,7 @@ fn qemu_bool_literals_have_boolean_size_and_values() {
     );
 }
 
+// C23: 6.3.1.2/scalars
 #[test]
 fn qemu_explicit_bool_cast_uses_destination_type() {
     run_qemu_case(
@@ -532,6 +549,7 @@ fn qemu_indirect_call_converts_bool_argument_once() {
     );
 }
 
+// C23: 6.3.1.2/scalars
 #[test]
 fn qemu_bool_initialization_distinguishes_null_and_non_null_pointers() {
     run_qemu_case(
@@ -547,6 +565,7 @@ fn qemu_bool_initialization_distinguishes_null_and_non_null_pointers() {
     );
 }
 
+// C23: 6.3.1.2/scalars
 #[test]
 fn qemu_local_bool_normalizes_before_narrowing() {
     run_qemu_case(
@@ -556,6 +575,7 @@ fn qemu_local_bool_normalizes_before_narrowing() {
     );
 }
 
+// C23: 6.5.14/and, 6.5.15/or
 #[test]
 fn qemu_logical_operator_programs_return_expected_values() {
     run_qemu_case(
@@ -620,6 +640,7 @@ fn qemu_logical_operator_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.8/shifts, 6.5.11/and, 6.5.12/xor, 6.5.13/or
 #[test]
 fn qemu_bitwise_and_shift_programs_return_expected_values() {
     run_qemu_case("bitwise-and", "int main() {\n    return 6 & 3;\n}\n", 2);
@@ -664,6 +685,7 @@ fn qemu_bitwise_and_shift_programs_return_expected_values() {
     );
 }
 
+// C23: 6.2.5/wrapping, 6.5.6/arithmetic, 6.5.8/shifts, 6.7.3.1/int
 #[test]
 fn qemu_unsigned_int_programs_return_expected_values() {
     run_qemu_case(
@@ -763,6 +785,7 @@ fn qemu_unsigned_int_programs_return_expected_values() {
     );
 }
 
+// C23: 6.2.1/typedef
 #[test]
 fn qemu_typedef_programs_return_expected_values() {
     run_qemu_case(
@@ -808,6 +831,7 @@ fn qemu_typedef_programs_return_expected_values() {
     );
 }
 
+// C23: 6.10.5/object
 #[test]
 fn qemu_object_like_macro_programs_return_expected_values() {
     run_qemu_case(
@@ -835,6 +859,7 @@ fn qemu_object_like_macro_programs_return_expected_values() {
     );
 }
 
+// C23: 5.1.1.2/splice, 6.10.5/function
 #[test]
 fn qemu_function_like_macro_programs_return_expected_values() {
     run_qemu_case(
@@ -874,6 +899,7 @@ fn qemu_function_like_macro_programs_return_expected_values() {
     );
 }
 
+// C23: 6.2.5/integers, 6.3.1.8/integer, 6.7.3.1/long
 #[test]
 fn qemu_long_programs_return_expected_values() {
     run_qemu_case(
@@ -933,6 +959,7 @@ fn qemu_long_programs_return_expected_values() {
     );
 }
 
+// C23: 6.4.4.2/hexadecimal
 #[test]
 fn qemu_hex_integer_literal_programs_return_expected_values() {
     run_qemu_case(
@@ -962,6 +989,7 @@ fn qemu_hex_integer_literal_programs_return_expected_values() {
     );
 }
 
+// C23: 6.7.3.1/int, 6.7.3.1/long
 #[test]
 fn qemu_signed_type_spelling_programs_return_expected_values() {
     run_qemu_case(
@@ -986,6 +1014,7 @@ fn qemu_signed_type_spelling_programs_return_expected_values() {
     );
 }
 
+// C23: 6.2.5/integers, 6.7.3.1/char
 #[test]
 fn qemu_char_family_programs_return_expected_values() {
     run_qemu_case(
@@ -1030,6 +1059,7 @@ fn qemu_char_family_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.1/lvalues, 6.8.3/mixed
 #[test]
 fn qemu_local_variable_programs_return_expected_values() {
     run_qemu_case(
@@ -1094,6 +1124,7 @@ fn qemu_local_variable_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.1/decay
 #[test]
 fn qemu_local_array_programs_return_expected_values() {
     run_qemu_case(
@@ -1148,6 +1179,7 @@ fn qemu_local_array_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.17.3/compound
 #[test]
 fn qemu_compound_assignment_programs_return_expected_values() {
     run_qemu_case(
@@ -1212,6 +1244,7 @@ fn qemu_compound_assignment_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.3.5/postfix, 6.5.4.1/prefix
 #[test]
 fn qemu_increment_decrement_programs_return_expected_values() {
     run_qemu_case(
@@ -1251,6 +1284,7 @@ fn qemu_increment_decrement_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.1.3/narrowing
 #[test]
 fn qemu_char_narrowing_programs_return_expected_values() {
     run_qemu_case(
@@ -1280,6 +1314,7 @@ fn qemu_char_narrowing_programs_return_expected_values() {
     );
 }
 
+// C23: 6.4.4.5/characters
 #[test]
 fn qemu_char_literal_programs_return_expected_values() {
     run_qemu_case(
@@ -1304,6 +1339,7 @@ fn qemu_char_literal_programs_return_expected_values() {
     );
 }
 
+// C23: 6.2.1/blocks, 6.2.4/automatic
 #[test]
 fn qemu_block_scope_programs_return_expected_values() {
     run_qemu_case(
@@ -1333,6 +1369,7 @@ fn qemu_block_scope_programs_return_expected_values() {
     );
 }
 
+// C23: 6.8.5.1/nesting, 6.8.5.2/branches
 #[test]
 fn qemu_if_else_programs_return_expected_values() {
     run_qemu_case(
@@ -1362,6 +1399,7 @@ fn qemu_if_else_programs_return_expected_values() {
     );
 }
 
+// C23: 6.8.6.2/while, 6.8.6.3/do
 #[test]
 fn qemu_while_programs_return_expected_values() {
     run_qemu_case(
@@ -1406,6 +1444,7 @@ fn qemu_while_programs_return_expected_values() {
     );
 }
 
+// C23: 6.8.6.4/for
 #[test]
 fn qemu_for_programs_return_expected_values() {
     run_qemu_case(
@@ -1435,6 +1474,7 @@ fn qemu_for_programs_return_expected_values() {
     );
 }
 
+// C23: 6.9.1/definitions
 #[test]
 fn qemu_multiple_function_definitions_return_expected_values() {
     run_qemu_case(
@@ -1454,6 +1494,7 @@ fn qemu_multiple_function_definitions_return_expected_values() {
     );
 }
 
+// C23: 6.5.3.3/direct, 6.8.7.5/return
 #[test]
 fn qemu_function_calls_return_expected_values() {
     run_qemu_case(
@@ -1508,11 +1549,12 @@ fn qemu_function_calls_return_expected_values() {
     );
     run_qemu_case(
         "pointer-return-function-call",
-        "int *id(int *);\n\nint *id(int *p) {\n    return p;\n}\n\nint main() {\n    int *p;\n    id(p);\n    return 7;\n}\n",
+        "int *id(int *);\n\nint *id(int *p) {\n    return p;\n}\n\nint main() {\n    int *p = 0;\n    id(p);\n    return 7;\n}\n",
         7,
     );
 }
 
+// C23: 6.3.2.1/functions, 6.5.3.3/indirect, 6.7.7.2/pointers, 6.7.9/function-pointer
 #[test]
 fn qemu_function_pointer_programs_return_expected_values() {
     run_qemu_case(
@@ -1552,6 +1594,7 @@ fn qemu_function_pointer_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.2/discard, 6.8.4/expression
 #[test]
 fn qemu_expression_and_empty_statements_return_expected_values() {
     run_qemu_case(
@@ -1571,6 +1614,7 @@ fn qemu_expression_and_empty_statements_return_expected_values() {
     );
 }
 
+// C23: 6.5.3.2/indexing, 6.5.7/scaling, 6.7.11p22/tail
 #[test]
 fn qemu_array_indexing_programs_return_expected_values() {
     run_qemu_case(
@@ -1688,6 +1732,7 @@ fn qemu_array_indexing_programs_return_expected_values() {
     );
 }
 
+// C23: 6.5.3.5/postfix
 #[test]
 fn qemu_postfix_pointer_dereference_programs_return_expected_values() {
     run_qemu_case(
@@ -1739,6 +1784,7 @@ fn qemu_postfix_pointer_dereference_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.3/null, 6.5.10/pointers
 #[test]
 fn qemu_null_pointer_constant_programs_return_expected_values() {
     run_qemu_case(
@@ -1826,6 +1872,7 @@ fn qemu_null_pointer_constant_programs_return_expected_values() {
     );
 }
 
+// C23: 6.3.2.3/void, 6.5.10/pointers
 #[test]
 fn qemu_void_pointer_programs_return_expected_values() {
     run_qemu_case(
@@ -1859,6 +1906,7 @@ fn qemu_void_pointer_programs_return_expected_values() {
     );
 }
 
+// C23: 6.7.3.3/enums
 #[test]
 fn qemu_enum_programs_return_expected_values() {
     run_qemu_case(
@@ -1910,6 +1958,7 @@ fn qemu_enum_programs_return_expected_values() {
     );
 }
 
+// C23: 6.8.5.3/dispatch, 6.8.7.4/break
 #[test]
 fn qemu_switch_programs_select_expected_path() {
     run_qemu_case(
@@ -1943,6 +1992,7 @@ fn qemu_switch_programs_select_expected_path() {
     );
 }
 
+// C23: 6.8.5.3/dispatch
 #[test]
 fn qemu_switch_dispatch_edge_cases_return_expected_values() {
     run_qemu_case(
@@ -1982,6 +2032,7 @@ fn qemu_switch_dispatch_edge_cases_return_expected_values() {
     );
 }
 
+// C23: 6.8.5.3/dispatch
 #[test]
 fn qemu_switch_integer_cases_return_expected_values() {
     run_qemu_case(
@@ -2003,6 +2054,7 @@ fn qemu_switch_integer_cases_return_expected_values() {
     );
 }
 
+// C23: 6.8.5.3/nesting, 6.8.7.3/continue
 #[test]
 fn qemu_switch_interacts_with_enclosing_control_flow() {
     run_qemu_case(
@@ -2024,6 +2076,7 @@ fn qemu_switch_interacts_with_enclosing_control_flow() {
     );
 }
 
+// C23: 5.1.2.4/effects, 6.5.18/sequencing
 #[test]
 fn qemu_comma_evaluates_both_operands_once_in_order() {
     run_qemu_case(
@@ -2037,6 +2090,7 @@ fn qemu_comma_evaluates_both_operands_once_in_order() {
     );
 }
 
+// C23: 6.5.18/sequencing
 #[test]
 fn qemu_parenthesized_comma_returns_a_pointer_in_one_argument() {
     run_qemu_case(
@@ -2154,6 +2208,7 @@ fn qemu_global_conditional_skips_invalid_unselected_branch() {
     );
 }
 
+// C23: 6.5.3.4/lvalue
 #[test]
 fn qemu_conditional_struct_pointer_selects_writable_member() {
     run_qemu_case(
@@ -2180,6 +2235,7 @@ fn qemu_global_signed_char_initializer() {
     );
 }
 
+// C23: 5.1.2.1/static
 #[test]
 fn qemu_global_long_initializer() {
     run_qemu_case(
@@ -2207,6 +2263,8 @@ fn qemu_global_unsigned_long_array_initializer() {
     );
 }
 
+// C23: 6.3.1.3/signed
+// ABI: ABI.1/returns
 #[test]
 fn qemu_char_conversion_signed_return() {
     run_qemu_case(
@@ -2216,6 +2274,7 @@ fn qemu_char_conversion_signed_return() {
     );
 }
 
+// C23: 6.3.1.3/signed, 6.5.17.2/results
 #[test]
 fn qemu_char_conversion_signed_assignment_value() {
     run_qemu_case(
@@ -2234,6 +2293,7 @@ fn qemu_char_conversion_plain_cast_matches_load() {
     );
 }
 
+// C23: 6.3.1.3/narrowing
 #[test]
 fn qemu_char_conversion_unsigned_cast_clears_upper_bits() {
     run_qemu_case(
@@ -2243,6 +2303,7 @@ fn qemu_char_conversion_unsigned_cast_clears_upper_bits() {
     );
 }
 
+// C23: 6.3.2.3/objects
 #[test]
 fn qemu_pointer_cast_preserves_address_through_void_pointer() {
     run_qemu_case(
@@ -2252,6 +2313,7 @@ fn qemu_pointer_cast_preserves_address_through_void_pointer() {
     );
 }
 
+// ABI: ABI.1/returns
 #[test]
 fn qemu_short_parameters_preserve_low_halfword() {
     run_qemu_case(
@@ -2262,6 +2324,7 @@ fn qemu_short_parameters_preserve_low_halfword() {
     );
 }
 
+// C23: 6.2.6.2/representations, 6.3.1.3/signed
 #[test]
 fn qemu_short_casts_and_returns_match_constant_evaluation() {
     run_qemu_case(
@@ -2277,6 +2340,7 @@ fn qemu_short_casts_and_returns_match_constant_evaluation() {
     );
 }
 
+// C23: 6.3.1.1/promotions
 #[test]
 fn qemu_unsigned_short_arithmetic_promotes_to_int() {
     run_qemu_case(
@@ -2290,6 +2354,7 @@ fn qemu_unsigned_short_arithmetic_promotes_to_int() {
     );
 }
 
+// C23: 6.7.3.1/short
 #[test]
 fn qemu_short_array_stores_preserve_neighbors_and_assignment_value() {
     run_qemu_case(
@@ -2304,6 +2369,7 @@ fn qemu_short_array_stores_preserve_neighbors_and_assignment_value() {
     );
 }
 
+// C23: 6.7.11p11/zero
 #[test]
 fn qemu_global_struct_array_is_zero_initialized() {
     run_qemu_case(
@@ -2315,6 +2381,7 @@ fn qemu_global_struct_array_is_zero_initialized() {
     );
 }
 
+// C23: 6.2.8/alignment
 #[test]
 fn qemu_global_int_is_aligned_after_short() {
     run_qemu_case(
@@ -2325,6 +2392,7 @@ fn qemu_global_int_is_aligned_after_short() {
     );
 }
 
+// C23: 6.2.8/alignment
 #[test]
 fn qemu_global_alignment_static_short_after_char() {
     run_qemu_case(
@@ -2335,6 +2403,8 @@ fn qemu_global_alignment_static_short_after_char() {
     );
 }
 
+// C23: 6.2.8/alignment
+// ABI: ABI.2/layout
 #[test]
 fn qemu_global_alignment_array_and_struct_after_char() {
     run_qemu_case(
@@ -2347,4 +2417,74 @@ fn qemu_global_alignment_array_and_struct_after_char() {
          }",
         0,
     );
+}
+
+// ABI: ABI.1/registers
+#[test]
+fn qemu_eight_integer_arguments_round_trip() {
+    run_qemu_case(
+        "eight-arguments",
+        "int f(int a,int b,int c,int d,int e,int f,int g,int h) {
+            return a + 2*b + 3*c + 4*d + 5*e + 6*f + 7*g + 8*h;
+        }
+        int main(void) { return f(1,2,3,4,5,6,7,8); }",
+        204,
+    );
+}
+
+// C23: 6.5.4.4/unevaluated
+#[test]
+fn qemu_sizeof_skips_side_effect() {
+    run_qemu_case(
+        "sizeof-no-effect",
+        "int main(void) { int i = 0; sizeof(i++); return i; }",
+        0,
+    );
+}
+
+// C23: 6.4.4.2/octal
+#[test]
+#[ignore = "leading zero integer constants are interpreted as decimal"]
+fn qemu_octal_integer_constant() {
+    run_qemu_case("octal", "int main(void) { return 010; }", 8);
+}
+
+// C23: 6.5.3.2p1/reversed
+#[test]
+#[ignore = "subscript currently requires the pointer first"]
+fn qemu_integer_subscripted_by_array() {
+    run_qemu_case(
+        "reversed-index",
+        "int main(void) { int a[2] = {3,7}; return 1[a]; }",
+        7,
+    );
+}
+
+// C23: 6.5.7/difference
+#[test]
+#[ignore = "subtraction of two pointers is rejected"]
+fn qemu_pointer_difference_counts_elements() {
+    run_qemu_case(
+        "pointer-difference",
+        "int main(void) { int a[3]; return &a[2] - &a[0]; }",
+        2,
+    );
+}
+
+// C23: 6.5.4.3/plus
+#[test]
+#[ignore = "unary plus is not parsed"]
+fn qemu_unary_plus_promotes_char() {
+    run_qemu_case(
+        "positive",
+        "int main(void) { char c = 3; return sizeof(+c); }",
+        4,
+    );
+}
+
+// C23: 6.4.4.2/binary
+#[test]
+#[ignore = "binary constants are split into multiple tokens"]
+fn qemu_binary_integer_constant() {
+    run_qemu_case("binary", "int main(void) { return 0b101; }", 5);
 }

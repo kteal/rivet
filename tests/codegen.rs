@@ -145,6 +145,7 @@ fn generates_multiple_functions() {
     assert!(asm.contains("    j main_end\nmain_end:\n"));
 }
 
+// C23: 6.2.2/internal, 6.7.2/storage
 #[test]
 fn omits_global_directive_for_static_function() {
     let asm = generate_source(
@@ -214,6 +215,7 @@ fn resets_local_offsets_between_functions() {
     assert_eq!(asm.matches("lw a0, 0(a0)").count(), 2);
 }
 
+// C23: 6.2.4/automatic
 #[test]
 fn computes_frame_layout_per_function() {
     let program = program_with_functions(vec![
@@ -281,6 +283,7 @@ fn computes_frame_layout_per_function() {
     assert!(asm.contains("main:\n    addi sp, sp, -32\n"));
 }
 
+// C23: 6.5.3.3/direct
 #[test]
 fn generates_zero_argument_function_call() {
     let program = program_with_functions(vec![
@@ -391,6 +394,7 @@ fn stores_multiple_parameters_in_function_frame() {
     assert!(asm.contains("    addi a0, s0, -16\n    lw a0, 0(a0)\n"));
 }
 
+// ABI: ABI.1/registers
 #[test]
 fn generates_function_call_with_arguments() {
     let program = program_with_functions(vec![
@@ -484,6 +488,7 @@ fn generates_function_call_with_expression_arguments() {
     assert!(asm.contains("    call add\n"));
 }
 
+// ABI: ABI.1/calls
 #[test]
 fn generates_direct_call_for_function_designator_call() {
     let asm = generate_source("int id(int x) { return x; } int main() { return id(3); }");
@@ -492,6 +497,7 @@ fn generates_direct_call_for_function_designator_call() {
     assert!(!asm.contains("    jalr ra, 0(t0)\n"));
 }
 
+// ABI: ABI.1/calls
 #[test]
 fn generates_indirect_call_for_function_pointer_call() {
     let asm = generate_source(
@@ -503,6 +509,7 @@ fn generates_indirect_call_for_function_pointer_call() {
     assert!(!asm.contains("    call fp\n"));
 }
 
+// ABI: ABI.1/calls
 #[test]
 fn generates_indirect_call_for_explicitly_dereferenced_function_pointer_call() {
     let asm = generate_source(
@@ -514,6 +521,7 @@ fn generates_indirect_call_for_explicitly_dereferenced_function_pointer_call() {
     assert!(!asm.contains("    call fp\n"));
 }
 
+// C23: 6.8.4/expression
 #[test]
 fn emits_nothing_for_empty_statement() {
     let program = program_with_functions(vec![FunctionDef {
@@ -541,6 +549,7 @@ fn emits_nothing_for_empty_statement() {
     );
 }
 
+// C23: 6.3.2.2/discard, 6.8.4/expression
 #[test]
 fn emits_expression_statement_and_discards_result() {
     let program = program_with_functions(vec![
@@ -602,6 +611,7 @@ fn generates_return_jump_to_shared_epilogue() {
     assert!(asm.contains("    j main_end\nmain_end:\n"));
 }
 
+// C23: 6.5.14/and
 #[test]
 fn generates_logical_and_with_short_circuit_branch() {
     let program = program_with_functions(vec![
@@ -638,6 +648,7 @@ fn generates_logical_and_with_short_circuit_branch() {
     );
 }
 
+// C23: 6.5.15/or
 #[test]
 fn generates_logical_or_with_short_circuit_branch() {
     let program = program_with_functions(vec![
@@ -746,6 +757,7 @@ fn generates_local_variable_without_initializer() {
     );
 }
 
+// C23: 6.2.4/static, 6.9.3/objects
 #[test]
 fn generates_initialized_int_global() {
     let program = Program {
@@ -771,6 +783,7 @@ fn generates_initialized_int_global() {
     assert!(asm.find(".text\n").unwrap() < asm.find(".globl main\n").unwrap());
 }
 
+// C23: 6.2.2/internal, 6.7.2/storage
 #[test]
 fn omits_global_directive_for_static_global() {
     let asm = generate_source("static int g = 3; int main(void) { return g; }");
@@ -781,6 +794,7 @@ fn omits_global_directive_for_static_global() {
     assert!(asm.contains(".word 3\n"));
 }
 
+// C23: 6.2.4/static, 6.7.11p11/zero
 #[test]
 fn generates_zero_initialized_int_global() {
     let program = Program {
@@ -819,6 +833,7 @@ fn generates_char_global() {
     assert!(asm.contains(".byte 7\n"));
 }
 
+// C23: 6.2.4/static
 #[test]
 fn generates_load_from_int_global() {
     let program = Program {
@@ -848,6 +863,7 @@ fn generates_load_from_int_global() {
     assert!(asm.contains("    la a0, g\n    lw a0, 0(a0)\n"));
 }
 
+// C23: 6.9.3/objects
 #[test]
 fn generates_store_to_int_global() {
     let program = Program {
@@ -909,6 +925,7 @@ fn generates_zero_initialized_int_global_array() {
     assert!(asm.contains("nums:\n      .zero 12\n"));
 }
 
+// C23: 6.7.11p22/tail
 #[test]
 fn generates_partially_initialized_int_global_array() {
     let program = Program {
@@ -971,6 +988,7 @@ fn generates_char_global_array() {
     assert!(asm.contains("buf:\n      .byte 65\n      .byte 66\n      .byte 67\n"));
 }
 
+// C23: 6.4.5/storage
 #[test]
 fn generates_string_literal_data_and_address() {
     let asm = generate_source("int main() { char *s = \"a\\n\"; return s[1]; }");
@@ -1099,6 +1117,7 @@ fn generates_array_initializer_element_stores() {
     assert!(asm.contains("    li a0, 5\n    sw a0, -16(s0)\n"));
 }
 
+// C23: 6.7.11p22/tail
 #[test]
 fn generates_zero_stores_for_empty_array_initializer_list() {
     let program = program_with_functions(vec![FunctionDef {
@@ -1476,6 +1495,7 @@ fn narrows_char_increment_store() {
     ));
 }
 
+// C23: 6.5.17.2/results
 #[test]
 fn generates_chained_assignment_expression_right_associative() {
     let program = program_with_functions(vec![FunctionDef {
@@ -1741,6 +1761,7 @@ fn generates_continue_jump_to_loop_start() {
     );
 }
 
+// C23: 6.8.6.3/do
 #[test]
 fn generates_do_while_loop_with_body_before_condition() {
     let program = program_with_functions(vec![FunctionDef {
@@ -1808,6 +1829,7 @@ fn generates_do_while_loop_with_body_before_condition() {
     );
 }
 
+// C23: 6.8.7.3/continue
 #[test]
 fn generates_continue_in_do_while_to_condition() {
     let program = program_with_functions(vec![FunctionDef {
@@ -1904,6 +1926,7 @@ fn counts_locals_inside_do_while_body_for_frame_size() {
     assert!(asm.contains("addi sp, sp, -32"));
 }
 
+// C23: 6.8.7.4/break
 #[test]
 fn nested_loop_break_uses_inner_loop_end() {
     let program = program_with_functions(vec![FunctionDef {
@@ -2030,6 +2053,7 @@ fn generates_for_loop_with_init_condition_and_post() {
     assert!(asm.contains("j for_start_"));
 }
 
+// C23: 6.8.6.4/for
 #[test]
 fn generates_for_loop_without_condition_as_unconditional_loop() {
     let program = program_with_functions(vec![FunctionDef {
@@ -2062,6 +2086,7 @@ fn generates_for_loop_without_condition_as_unconditional_loop() {
     assert!(asm.contains("    j for_break_"));
 }
 
+// C23: 6.8.7.3/continue
 #[test]
 fn generates_continue_in_for_loop_to_post_clause() {
     let program = program_with_functions(vec![FunctionDef {
@@ -2216,6 +2241,7 @@ fn counts_locals_inside_for_init_and_body_for_frame_size() {
     assert!(asm.contains("addi sp, sp, -32"));
 }
 
+// C23: 6.8.6.1/scope
 #[test]
 fn for_init_scope_can_shadow_outer_local_without_replacing_it() {
     let program = program_with_functions(vec![FunctionDef {
@@ -2549,6 +2575,7 @@ fn stores_through_char_pointer_dereference_with_byte_store() {
     ));
 }
 
+// C23: 6.5.17.3/compound
 #[test]
 fn generates_compound_assignment_through_pointer_dereference() {
     let program = program_with_functions(vec![
@@ -2634,6 +2661,7 @@ fn generates_postfix_increment_through_pointer_dereference() {
     ));
 }
 
+// C23: 6.5.7/scaling
 #[test]
 fn scales_int_pointer_compound_assignment_by_pointee_size() {
     let program = program_with_functions(vec![FunctionDef {
@@ -2740,6 +2768,7 @@ fn leaves_char_pointer_increment_unscaled() {
     ));
 }
 
+// C23: 6.7.11p12/scalar
 #[test]
 fn global_byte_initializers_are_converted_before_emission() {
     let asm = generate_source(
@@ -2773,6 +2802,7 @@ fn narrow_parameter_stores_use_width_and_loads_use_signedness() {
     }
 }
 
+// C23: 6.5.9/pointers
 #[test]
 fn pointer_relational_operators_use_unsigned_comparisons() {
     for op in ["<", "<=", ">", ">="] {

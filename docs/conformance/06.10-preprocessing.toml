@@ -1,0 +1,66 @@
+title = "Preprocessing"
+domain = "language"
+
+[pages]
+"6.10.1" = 176
+"6.10.2" = 179
+"6.10.3" = 183
+"6.10.4" = 184
+"6.10.5" = 191
+"6.10.5.1" = 192
+"6.10.5.2" = 194
+"6.10.5.3" = 194
+"6.10.5.4" = 195
+"6.10.5.5" = 196
+"6.10.6" = 198
+"6.10.7" = 199
+"6.10.8" = 199
+"6.10.9" = 200
+"6.10.10.1" = 200
+"6.10.10.2" = 200
+"6.10.10.3" = 201
+"6.10.10.4" = 201
+"6.10.11" = 202
+
+[supported]
+"6.10.1/structure" = "Diagnose mismatched conditional directives."
+"6.10.2/guards" = "Select branches with ifdef and ifndef."
+"6.10.2/defined" = "Accept both spellings of the defined operator."
+"6.10.2/chains" = "Select the first matching branch of an elif chain."
+"6.10.2/skipped" = "Skip inactive definitions and nested regions."
+"6.10.3/quoted" = "Resolve local quoted includes in nested source trees."
+"6.10.5/object" = "Replace object-like macros including empty replacements."
+"6.10.5/function" = "Expand function-like macros only on invocation."
+"6.10.5/whitespace" = "Distinguish a space before the opening parenthesis in a definition."
+"6.10.5/arguments" = "Diagnose an incorrect invocation argument count."
+"6.10.5.1/substitution" = "Substitute arguments in nested macro calls."
+"6.10.10.1p3/cpp" = "Leave __cplusplus undefined during C preprocessing."
+
+[partial]
+"6.10.2/conditions" = "Evaluate integer macros, logic and comparisons in #if."
+"6.10.3/angle" = "Resolve angle includes against reduced fixture headers."
+"6.10.5.4/rescan" = "Rescan nested replacement lists."
+
+[gap]
+"6.10.2/arithmetic" = "Evaluate integer addition in #if expressions."
+"6.10.8p1/unknown" = "Ignore an unrecognized nonstandard pragma."
+"6.10.9p1/null" = "Accept a directive containing only a hash."
+
+[unimplemented]
+"6.10.2/elifdef" = "Support elifdef and elifndef directives."
+"6.10.2/probes" = "Support include, embed and attribute availability probes."
+"6.10.3/expanded" = "Expand a macro into an include filename."
+"6.10.4/embed" = "Include binary resources with #embed."
+"6.10.5/variadic" = "Substitute variadic macro arguments and __VA_OPT__."
+"6.10.5.2/stringify" = "Stringify macro arguments."
+"6.10.5.3/paste" = "Paste preprocessing tokens."
+"6.10.5.5/undef" = "End a macro definition with #undef."
+"6.10.6/line" = "Adjust diagnostic source locations via #line."
+"6.10.7/diagnostics" = "Implement #error and #warning directives."
+"6.10.8/pragma" = "Recognize standard pragma directives."
+"6.10.10.2/predefined" = "Expand mandatory macros such as __FILE__ and __LINE__."
+"6.10.11/pragma" = "Translate the _Pragma operator."
+
+[unaudited]
+"6.10.10.3/environment" = "Document the execution environment macros."
+"6.10.10.4/features" = "Check conditional feature macros against target facilities."

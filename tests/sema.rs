@@ -192,6 +192,7 @@ fn accepts_same_local_name_in_different_functions() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.9.1/definitions
 #[test]
 fn rejects_duplicate_function_names() {
     let program = program_with_functions(vec![
@@ -258,6 +259,7 @@ fn accepts_global_declaration_without_initializer() {
     assert_eq!(global.init, None);
 }
 
+// C23: 6.9.3/objects
 #[test]
 fn accepts_global_declaration_with_scalar_initializer() {
     let program = Program {
@@ -315,6 +317,7 @@ fn accepts_global_array_initializer_list() {
     assert_eq!(global.init, Some(GlobalInitializer::List(vec![1, 2])));
 }
 
+// C23: 6.3.2.3/null
 #[test]
 fn global_pointer_array_accepts_null_pointer_constants() {
     let program = check_source("int *items[2] = {0, 1 - 1}; int main(void) { return 0; }");
@@ -324,6 +327,7 @@ fn global_pointer_array_accepts_null_pointer_constants() {
     assert_eq!(global.init, Some(GlobalInitializer::List(vec![0, 0])));
 }
 
+// C23: 6.7.11p15/strings
 #[test]
 fn string_literal_infers_global_char_array_size() {
     let typed_program = check_source("char buf[] = \"abc\"; int main() { return sizeof(buf); }");
@@ -522,6 +526,7 @@ fn accepts_forward_call_to_later_function() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.2.7/compatibility, 6.9.2/definitions
 #[test]
 fn accepts_function_prototype_before_definition() {
     let program = Program {
@@ -554,6 +559,7 @@ fn accepts_function_prototype_before_definition() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.7.7.4/prototypes
 #[test]
 fn accepts_function_prototype_with_unnamed_pointer_parameter_before_definition() {
     let int_pointer = ParsedType::Pointer(Box::new(ParsedType::Int));
@@ -600,6 +606,7 @@ fn accepts_function_prototype_with_unnamed_pointer_parameter_before_definition()
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.2.2/internal
 #[test]
 fn accepts_matching_static_function_declaration_before_definition() {
     check_source(
@@ -631,6 +638,7 @@ fn accepts_call_to_prototyped_function_without_definition() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.2.7/compatibility
 #[test]
 fn rejects_function_definition_with_conflicting_prototype_return_type() {
     let program = Program {
@@ -731,6 +739,7 @@ fn rejects_function_definition_with_conflicting_prototype_parameter_type() {
     );
 }
 
+// C23: 6.2.7/compatibility
 #[test]
 fn rejects_function_definition_with_conflicting_pointer_prototype_parameter_type() {
     let program = Program {
@@ -838,6 +847,7 @@ fn accepts_expression_statement() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.5.2/identifiers
 #[test]
 fn rejects_expression_statement_with_undeclared_variable() {
     let program = main_program(vec![
@@ -858,6 +868,7 @@ fn rejects_expression_statement_with_undeclared_variable() {
     assert_eq!(err.message, "undeclared identifier 'x'");
 }
 
+// C23: 6.9.2/parameters
 #[test]
 fn accepts_parameter_usage_as_local() {
     let program = program_with_functions(vec![function_with_params(
@@ -880,6 +891,7 @@ fn accepts_parameter_usage_as_local() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.9.2/parameters
 #[test]
 fn duplicate_parameter_errors_point_at_duplicate_parameter() {
     let duplicate_span = span_from(20, 21);
@@ -904,6 +916,7 @@ fn duplicate_parameter_errors_point_at_duplicate_parameter() {
     assert_eq!(err.span, duplicate_span);
 }
 
+// C23: 6.9.2/parameters
 #[test]
 fn rejects_local_redeclaring_parameter_in_function_scope() {
     let program = program_with_functions(vec![function_with_params(
@@ -932,6 +945,7 @@ fn rejects_local_redeclaring_parameter_in_function_scope() {
     assert_eq!(err.message, "duplicate local variable 'x'");
 }
 
+// C23: 6.2.1/blocks
 #[test]
 fn accepts_inner_block_shadowing_parameter() {
     let program = program_with_functions(vec![function_with_params(
@@ -1002,6 +1016,7 @@ fn accepts_call_with_matching_argument_count() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.5.3.3p2/arguments
 #[test]
 fn rejects_call_with_too_few_arguments() {
     let program = program_with_functions(vec![
@@ -1035,6 +1050,7 @@ fn rejects_call_with_too_few_arguments() {
     );
 }
 
+// C23: 6.5.3.3p2/arguments
 #[test]
 fn rejects_call_with_too_many_arguments_for_signature() {
     let program = program_with_functions(vec![
@@ -1418,6 +1434,7 @@ fn typed_binary_expression_has_result_type() {
     assert!(matches!(expr.kind, TypedExprKind::Binary { .. }));
 }
 
+// C23: 6.5.8/shifts
 #[test]
 fn typed_shift_uses_promoted_left_operand_type() {
     let program = main_program(vec![
@@ -1467,6 +1484,7 @@ fn typed_shift_uses_promoted_left_operand_type() {
     assert_eq!(operand_ty, &Type::Int);
 }
 
+// C23: 6.5.4.3/negative
 #[test]
 fn typed_unary_negate_preserves_unsigned_operand_type() {
     let program = main_program(vec![
@@ -1498,6 +1516,7 @@ fn typed_unary_negate_preserves_unsigned_operand_type() {
     assert!(matches!(expr.kind, TypedExprKind::Unary { .. }));
 }
 
+// C23: 6.5.4.3/complement
 #[test]
 fn typed_unary_bitwise_not_preserves_unsigned_operand_type() {
     let program = main_program(vec![
@@ -1529,6 +1548,7 @@ fn typed_unary_bitwise_not_preserves_unsigned_operand_type() {
     assert!(matches!(expr.kind, TypedExprKind::Unary { .. }));
 }
 
+// C23: 6.5.4.3/logical
 #[test]
 fn typed_unary_logical_not_returns_int_for_unsigned_operand() {
     let program = main_program(vec![
@@ -1560,6 +1580,7 @@ fn typed_unary_logical_not_returns_int_for_unsigned_operand() {
     assert!(matches!(expr.kind, TypedExprKind::Unary { .. }));
 }
 
+// C23: 6.5.4.2/indirection
 #[test]
 fn typed_pointer_dereference_has_pointee_type() {
     let program = program_with_functions(vec![
@@ -1611,6 +1632,7 @@ fn typed_pointer_dereference_has_pointee_type() {
     assert_eq!(inner.ty, Type::Char);
 }
 
+// C23: 6.5.4.2/address
 #[test]
 fn typed_address_of_local_has_pointer_type() {
     let pointer_ty = Type::Pointer(Box::new(Type::Int));
@@ -1664,6 +1686,7 @@ fn typed_address_of_local_has_pointer_type() {
     ));
 }
 
+// C23: 6.5.4.2/address
 #[test]
 fn typed_address_of_global_has_pointer_type() {
     let pointer_ty = Type::Pointer(Box::new(Type::Int));
@@ -1716,6 +1739,7 @@ fn typed_address_of_global_has_pointer_type() {
     ));
 }
 
+// C23: 6.5.4.2/address
 #[test]
 fn typed_address_of_index_expression_has_element_pointer_type() {
     let pointer_ty = Type::Pointer(Box::new(Type::Int));
@@ -1776,6 +1800,7 @@ fn typed_address_of_index_expression_has_element_pointer_type() {
     ));
 }
 
+// C23: 6.3.2.1/exceptions
 #[test]
 fn typed_address_of_array_has_pointer_to_array_type() {
     let parsed_array = ParsedType::Array {
@@ -1877,6 +1902,7 @@ fn global_typedef_conflicts_with_a_later_function_declaration() {
     assert_eq!(err.span, span_from(start, start + "Count".len()));
 }
 
+// C23: 6.7.9/arrays
 #[test]
 fn array_typedef_keeps_its_element_type_when_the_name_is_shadowed() {
     let program = check_source(
@@ -1893,6 +1919,7 @@ fn array_typedef_keeps_its_element_type_when_the_name_is_shadowed() {
     assert_eq!(size.eval_integer_constant_expr(), Ok(12));
 }
 
+// C23: 6.7.7.1/grouping
 #[test]
 fn typedef_group_distinguishes_array_of_pointers_from_pointer_to_array() {
     let program = check_source(
@@ -1920,6 +1947,7 @@ fn accepts_function_pointer_local_declaration() {
     check_source("int main() { int (*fp)(int, char *); return 0; }");
 }
 
+// C23: 6.7.9/function-pointer
 #[test]
 fn function_typedef_can_form_a_local_function_pointer() {
     check_source(
@@ -1929,6 +1957,7 @@ fn function_typedef_can_form_a_local_function_pointer() {
     );
 }
 
+// C23: 6.7.7.3/function-elements
 #[test]
 fn rejects_array_of_functions_via_typedef() {
     let source = "typedef int F(int); F arr[2]; int main(void) { return 0; }";
@@ -1938,6 +1967,7 @@ fn rejects_array_of_functions_via_typedef() {
     assert_eq!(err.span, span_from(start, start + 3));
 }
 
+// C23: 6.7.7.3/function-elements
 #[test]
 fn rejects_incomplete_array_of_functions_in_typedef_group() {
     let source = "typedef int F(int); typedef F Bad[]; int main(void) { return 0; }";
@@ -1952,6 +1982,7 @@ fn accepts_array_of_pointers_to_function_typedef() {
     check_source("typedef int F(int); F *callbacks[2]; int main(void) { return 0; }");
 }
 
+// C23: 6.7.7.4p1/results
 #[test]
 fn rejects_functions_returning_arrays() {
     for source in [
@@ -1966,6 +1997,7 @@ fn rejects_functions_returning_arrays() {
     }
 }
 
+// C23: 6.7.7.4p1/results
 #[test]
 fn rejects_functions_returning_functions() {
     for source in [
@@ -1980,12 +2012,14 @@ fn rejects_functions_returning_functions() {
     }
 }
 
+// C23: 6.7.9/declaration
 #[test]
 #[ignore = "GAP-021: function declaration treated as an object"]
 fn function_typedef_can_declare_a_function() {
     check_source("typedef int F(int); F f; int main(void) { return 0; }");
 }
 
+// C23: 6.7.7.4p7/adjust
 #[test]
 #[ignore = "GAP-021: function parameter needs pointer adjustment"]
 fn function_typedef_parameter_adjusts_to_pointer() {
@@ -1994,6 +2028,7 @@ fn function_typedef_parameter_adjusts_to_pointer() {
     );
 }
 
+// C23: 6.6p9/address
 #[test]
 #[ignore = "GAP-022: global initializer requires an integer constant"]
 fn global_function_pointer_accepts_function_designator() {
@@ -2039,6 +2074,7 @@ fn accepts_function_pointer_initialized_from_function_designator() {
     ));
 }
 
+// C23: 6.3.2.1/functions
 #[test]
 fn accepts_function_designator_decay_in_call_argument() {
     let typed_program = check_source(
@@ -2067,6 +2103,7 @@ fn accepts_function_designator_decay_in_call_argument() {
     ));
 }
 
+// C23: 6.3.2.1/functions
 #[test]
 fn accepts_function_designator_decay_in_binary_operand() {
     let typed_program = check_source(
@@ -2246,6 +2283,7 @@ fn rejects_raw_function_type_local_declaration() {
     );
 }
 
+// C23: 6.5.4.2/address
 #[test]
 fn rejects_address_of_non_lvalue() {
     let program = main_program(vec![return_stmt(Expr::Unary {
@@ -2264,6 +2302,7 @@ fn rejects_address_of_non_lvalue() {
     assert_eq!(err.message, "cannot assign to non-lvalue expression");
 }
 
+// C23: 6.5.4.2/indirection
 #[test]
 fn accepts_assignment_through_pointer_dereference() {
     let program = program_with_functions(vec![
@@ -2429,6 +2468,7 @@ fn accepts_increment_through_pointer_dereference() {
     assert_eq!(target.ty, Type::Int);
 }
 
+// C23: 6.5.7/scaling
 #[test]
 fn typed_pointer_arithmetic_has_pointer_operand_and_result_type() {
     let pointer_to_int = Type::Pointer(Box::new(Type::Int));
@@ -2510,11 +2550,13 @@ fn accepts_pointer_compound_assignment_by_integer() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.3.2.3/void
 #[test]
 fn accepts_void_pointer_assignment_from_object_pointer() {
     check_source("int main() { char *s = \"abc\"; void *p = s; return p != 0; }");
 }
 
+// C23: 6.3.2.3/void
 #[test]
 fn accepts_object_pointer_assignment_from_void_pointer() {
     check_source("int main() { char *s = \"abc\"; void *p = s; char *q = p; return q[1]; }");
@@ -2539,6 +2581,7 @@ fn accepts_void_pointer_comparison_with_object_pointer() {
     check_source("int main() { char *s = \"abc\"; void *p = s; return p == s; }");
 }
 
+// C23: 6.8.7.5/return
 #[test]
 fn return_converts_the_expression_to_the_declared_result_type() {
     let source = "bool flag(void) { return 256; } int main(void) { return flag(); }";
@@ -2553,6 +2596,7 @@ fn return_converts_the_expression_to_the_declared_result_type() {
     assert_eq!(result.eval_integer_constant_expr(), Ok(1));
 }
 
+// C23: 6.8.7.5/return
 #[test]
 fn accepts_bare_return_from_void_function() {
     check_source(
@@ -2560,6 +2604,7 @@ fn accepts_bare_return_from_void_function() {
     );
 }
 
+// C23: 6.7.7.4p9/void
 #[test]
 fn accepts_void_parameter_lists_as_no_parameters() {
     check_source(
@@ -2567,6 +2612,7 @@ fn accepts_void_parameter_lists_as_no_parameters() {
     );
 }
 
+// C23: 6.8.7.5/constraints
 #[test]
 fn rejects_return_value_from_void_function() {
     let err = check_source_err("void f() { return 1; } int main() { return 0; }");
@@ -2577,6 +2623,7 @@ fn rejects_return_value_from_void_function() {
     );
 }
 
+// C23: 6.8.7.5/constraints
 #[test]
 fn rejects_bare_return_from_non_void_function() {
     let err = check_source_err("int main() { return; }");
@@ -2587,6 +2634,7 @@ fn rejects_bare_return_from_non_void_function() {
     );
 }
 
+// C23: 6.2.5/void
 #[test]
 fn rejects_plain_void_local_object() {
     let source = "int main() { void x; return 0; }";
@@ -2598,6 +2646,7 @@ fn rejects_plain_void_local_object() {
     assert_eq!(err.message, "'void' type is not an object type");
 }
 
+// C23: 6.5.4.2/indirection
 #[test]
 fn rejects_dereference_of_non_pointer_expression() {
     let program = main_program(vec![return_stmt(Expr::Unary {
@@ -2655,6 +2704,7 @@ fn rejects_assignment_through_non_pointer_dereference() {
     assert_eq!(err.message, "cannot dereference non-pointer type 'int'");
 }
 
+// C23: 6.5.7/addition
 #[test]
 fn rejects_pointer_plus_pointer() {
     let program = main_program(vec![
@@ -2692,6 +2742,7 @@ fn rejects_pointer_plus_pointer() {
     );
 }
 
+// C23: 6.5.6/constraints
 #[test]
 fn pointer_times_integer_error_uses_binary_operator_display() {
     let err = check_source_err("int main() { char *p = \"abc\"; return p * 2; }");
@@ -2722,6 +2773,7 @@ fn pointer_bitwise_not_error_uses_unary_operator_display() {
     );
 }
 
+// C23: 6.5.17.2/pointers
 #[test]
 fn rejects_assignment_between_different_pointer_types() {
     let program = main_program(vec![
@@ -2758,6 +2810,7 @@ fn rejects_assignment_between_different_pointer_types() {
     );
 }
 
+// C23: 6.3.2.1/lvalues, 6.5.17.2/results
 #[test]
 fn assignment_converts_the_value_and_preserves_the_target_lvalue() {
     let program = check_source("int main(void) { bool flag; flag = 256; return flag; }");
@@ -2779,6 +2832,7 @@ fn assignment_converts_the_value_and_preserves_the_target_lvalue() {
     ));
 }
 
+// C23: 6.5.17.3/compound
 #[test]
 fn typed_char_compound_assignment_has_target_type() {
     let program = main_program(vec![
@@ -2846,6 +2900,7 @@ fn typed_postfix_increment_preserves_postfix_kind() {
     assert!(matches!(expr.kind, TypedExprKind::PostfixInc { .. }));
 }
 
+// C23: 6.5.3.3p2/arguments
 #[test]
 fn typed_call_converts_arguments_to_parameter_types_and_preserves_spans() {
     let source = "int f(char c, int n, bool flag);
@@ -2901,6 +2956,7 @@ fn rejects_assignment_expression_to_undeclared_local() {
     assert_eq!(err.message, "undeclared variable 'x'");
 }
 
+// C23: 6.5.17.1p2/modifiable
 #[test]
 fn rejects_assignment_to_non_lvalue_expression() {
     let op_span = span_from(10, 11);
@@ -2936,6 +2992,7 @@ fn rejects_assignment_to_non_lvalue_expression() {
     assert_eq!(err.message, "cannot assign to non-lvalue expression");
 }
 
+// C23: 6.5.17.1p2/modifiable
 #[test]
 fn rejects_compound_assignment_to_non_lvalue_expression() {
     let op_span = span_from(10, 12);
@@ -3018,6 +3075,7 @@ fn accepts_prefix_and_postfix_increment_decrement() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.5.4.1/prefix
 #[test]
 fn rejects_increment_of_non_lvalue_expression() {
     let op_span = span_from(10, 12);
@@ -3089,6 +3147,7 @@ fn rejects_block_scope_function_declaration() {
     assert_eq!(err.span, span_from(start, start + 1));
 }
 
+// C23: 6.7.1/groups
 #[test]
 fn local_group_keeps_declarations_with_and_without_initializers() {
     let program = check_source("int main(void) { int x, y = 1; return y; }");
@@ -3102,6 +3161,7 @@ fn local_group_keeps_declarations_with_and_without_initializers() {
     assert!(decls[1].init.is_some());
 }
 
+// C23: 6.2.1/visibility
 #[test]
 fn accepts_multiple_local_declarators_left_to_right() {
     check_source("int main(void) { int a = 1, b = a + 1; return b; }");
@@ -3157,6 +3217,7 @@ fn accepts_local_array_declaration_without_value_use() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.3.2.1/decay
 #[test]
 fn typed_array_variable_expression_decays_to_pointer_argument() {
     let program = program_with_functions(vec![
@@ -3228,6 +3289,7 @@ fn typed_array_variable_expression_decays_to_pointer_argument() {
     ));
 }
 
+// C23: 6.3.2.1/decay
 #[test]
 fn typed_array_variable_expression_decays_to_pointer_initializer() {
     let typed_program = check_source("int main() { char buf[3]; char *p = buf; return *p; }");
@@ -3289,6 +3351,7 @@ fn typed_string_literal_has_raw_char_array_type() {
     ));
 }
 
+// C23: 6.5.4.4/size
 #[test]
 fn sizeof_string_literal_uses_raw_array_type_without_decay() {
     let typed_program = check_source("int main() { (sizeof(\"abc\")); }");
@@ -3313,6 +3376,7 @@ fn sizeof_adjacent_string_literals_uses_concatenated_array_size() {
     ));
 }
 
+// C23: 6.3.2.1/decay
 #[test]
 fn typed_string_literal_decays_to_pointer_initializer() {
     let typed_program = check_source("int main() { char *p = \"abc\"; return *p; }");
@@ -3386,6 +3450,7 @@ fn empty_string_literal_initializes_char_array_with_nul() {
     ));
 }
 
+// C23: 6.7.11p15/strings
 #[test]
 fn string_literal_infers_char_array_size() {
     let typed_program = check_source("int main() { char buf[] = \"abc\"; return sizeof(buf); }");
@@ -3609,6 +3674,7 @@ fn accepts_empty_local_array_initializer_list() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.7.11p3/excess
 #[test]
 fn rejects_array_initializer_list_with_larger_length() {
     let program = main_program(vec![
@@ -3716,6 +3782,7 @@ fn rejects_scalar_initializer_list() {
     assert_eq!(err.message, "cannot initialize scalar type 'int' with list");
 }
 
+// C23: 6.7.1/duplicates
 #[test]
 fn rejects_duplicate_local_declaration() {
     let program = main_program(vec![
@@ -3750,6 +3817,7 @@ fn rejects_duplicate_local_declaration() {
     assert_eq!(err.message, "duplicate local variable 'x'");
 }
 
+// C23: 6.5.2/identifiers
 #[test]
 fn rejects_assignment_to_undeclared_local() {
     let program = main_program(vec![
@@ -3886,6 +3954,7 @@ fn rejects_mixed_declaration_initializer_using_later_local() {
     assert_eq!(err.message, "undeclared identifier 'z'");
 }
 
+// C23: 6.2.1/visibility
 #[test]
 fn rejects_multiple_local_declarator_initializer_using_later_name() {
     let err = check_source_err("int main(void) { int a = b, b = 1; return a; }");
@@ -3969,6 +4038,7 @@ fn accepts_char_function_return_used_as_char_initializer() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.7.11p12/scalar
 #[test]
 fn accepts_char_initializer_from_int_literal() {
     let program = main_program(vec![
@@ -4235,6 +4305,7 @@ fn accepts_binary_expression_between_char_and_int() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.8.1/blocks
 #[test]
 fn accepts_block_using_outer_local() {
     let program = main_program(vec![
@@ -4257,6 +4328,7 @@ fn accepts_block_using_outer_local() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.2.1/blocks
 #[test]
 fn rejects_use_of_local_after_block_scope_ends() {
     let program = main_program(vec![
@@ -4315,6 +4387,7 @@ fn accepts_shadowing_in_inner_block() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.7.1/duplicates
 #[test]
 fn rejects_duplicate_local_in_same_block() {
     let program = main_program(vec![
@@ -4353,6 +4426,7 @@ fn rejects_duplicate_local_in_same_block() {
     assert_eq!(err.message, "duplicate local variable 'x'");
 }
 
+// C23: 6.8.5.1/nesting
 #[test]
 fn accepts_if_else_with_locals_in_branches() {
     let program = main_program(vec![
@@ -4515,6 +4589,7 @@ fn resolves_switch_condition_and_folds_case_value() {
     assert!(matches!(statements[1], TypedStatement::Default { .. }));
 }
 
+// C23: 6.8.5.3/duplicates
 #[test]
 fn rejects_duplicate_case_values_after_constant_evaluation() {
     let err =
@@ -4523,6 +4598,7 @@ fn rejects_duplicate_case_values_after_constant_evaluation() {
     assert_eq!(err.message, "duplicate case value '3'");
 }
 
+// C23: 6.8.5.3/duplicates
 #[test]
 fn rejects_duplicate_default_labels() {
     let err =
@@ -4536,6 +4612,7 @@ fn accepts_break_inside_switch() {
     check_source("int main() { switch (0) { default: break; } return 0; }");
 }
 
+// C23: 6.8.5.3/types
 #[test]
 fn rejects_switch_with_non_integer_condition() {
     let source = "int main() { int value = 0; switch (&value) { default: return 0; } }";
@@ -4553,6 +4630,7 @@ fn rejects_switch_with_non_integer_condition() {
     assert_eq!(err.span.end, condition_start + 1);
 }
 
+// C23: 6.8.2/labels
 #[test]
 fn rejects_case_label_outside_switch() {
     let err = check_source_err("int main() { case 1: return 0; }");
@@ -4563,6 +4641,7 @@ fn rejects_case_label_outside_switch() {
     );
 }
 
+// C23: 6.8.2/labels
 #[test]
 fn rejects_default_label_outside_switch() {
     let err = check_source_err("int main() { default: return 0; }");
@@ -4573,6 +4652,7 @@ fn rejects_default_label_outside_switch() {
     );
 }
 
+// C23: 6.8.5.3/types
 #[test]
 fn rejects_non_constant_case_value() {
     let source = "int main() { int value = 1; switch (value) { case value: return 0; } }";
@@ -4586,6 +4666,7 @@ fn rejects_non_constant_case_value() {
     assert_eq!(err.span, span_from(start, start + "value".len()));
 }
 
+// C23: 6.8.5.3/nesting
 #[test]
 fn nested_switches_have_independent_labels() {
     check_source(
@@ -4617,6 +4698,7 @@ fn accepts_continue_inside_switch_nested_in_loop() {
     check_source("int main() { while (1) { switch (0) { default: continue; } } return 0; }");
 }
 
+// C23: 6.8.5.3/duplicates
 #[test]
 fn rejects_case_values_equal_after_controlling_type_conversion() {
     let err = check_source_err(
@@ -4688,6 +4770,7 @@ fn accepts_break_inside_nested_if_in_loop() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.8.7.4/break
 #[test]
 fn rejects_break_outside_loop() {
     let program = main_program(vec![Statement::Break { span: span() }]);
@@ -4700,6 +4783,7 @@ fn rejects_break_outside_loop() {
     );
 }
 
+// C23: 6.8.7.3/continue
 #[test]
 fn rejects_continue_outside_loop() {
     let program = main_program(vec![Statement::Continue { span: span() }]);
@@ -4783,6 +4867,7 @@ fn rejects_indexing_non_array_non_pointer() {
     assert_eq!(err.message, "cannot index expression of type 'int'");
 }
 
+// C23: 6.5.3.2/indexing
 #[test]
 fn rejects_non_integer_array_index() {
     let program = program_with_functions(vec![FunctionDef {
@@ -4823,6 +4908,7 @@ fn rejects_non_integer_array_index() {
     );
 }
 
+// C23: 6.5.17.1p2/modifiable
 #[test]
 fn rejects_assigning_to_array_variable() {
     let program = main_program(vec![
@@ -4860,6 +4946,7 @@ fn rejects_assigning_to_array_variable() {
     assert_eq!(err.message, "cannot assign to array expression");
 }
 
+// C23: 6.4.4.1/types
 #[test]
 fn typed_integer_literal_suffixes_choose_literal_type() {
     let cases = [
@@ -4884,6 +4971,7 @@ fn typed_integer_literal_suffixes_choose_literal_type() {
     }
 }
 
+// C23: 6.4.4.2/decimal
 #[test]
 fn accepts_integer_literal_suffix_boundary_values() {
     let cases = [
@@ -4944,6 +5032,7 @@ fn rejects_integer_literals_that_do_not_fit_suffix_type() {
     }
 }
 
+// C23: 6.4.4.2/hexadecimal
 #[test]
 fn typed_unsuffixed_hex_literals_use_hex_candidate_types() {
     let cases = [
@@ -4984,6 +5073,7 @@ fn rejects_unsuffixed_hex_literals_that_do_not_fit_current_integer_types() {
     );
 }
 
+// C23: 6.5.5/scalar
 #[test]
 fn typed_scalar_cast_has_target_type() {
     let program = main_program(vec![Statement::ExprStatement(Expr::Cast {
@@ -5043,6 +5133,7 @@ fn sizeof_pointer_type_folds_to_unsigned_long_literal() {
     ));
 }
 
+// C23: 6.3.2.1/exceptions
 #[test]
 fn sizeof_expression_uses_raw_array_type_without_decay() {
     let typed_program = check_source("int main() { int nums[3]; (sizeof(nums)); }");
@@ -5087,21 +5178,25 @@ fn accepts_casts_between_integer_types() {
     check(&program).expect("semantic check should succeed");
 }
 
+// C23: 6.3.2.3/casts
 #[test]
 fn accepts_explicit_pointer_to_integer_cast() {
     check_source("int main() { char *p = \"abc\"; return (unsigned long)p != 0; }");
 }
 
+// C23: 6.3.2.3/casts
 #[test]
 fn accepts_explicit_integer_to_pointer_cast() {
     check_source("int main() { unsigned long x = 0; char *p = (char *)x; return p == 0; }");
 }
 
+// C23: 6.3.2.3/objects
 #[test]
 fn accepts_explicit_pointer_to_pointer_cast_between_different_object_pointers() {
     check_source("int main() { int x = 0; int *ip = &x; char *cp = (char *)ip; return cp != 0; }");
 }
 
+// C23: 6.5.17.2/pointers
 #[test]
 fn still_rejects_implicit_pointer_to_integer_assignment() {
     let err = check_source_err("int main() { char *p = \"abc\"; unsigned long x = p; return 0; }");
@@ -5112,6 +5207,7 @@ fn still_rejects_implicit_pointer_to_integer_assignment() {
     );
 }
 
+// C23: 6.5.17.2/pointers
 #[test]
 fn still_rejects_implicit_nonzero_integer_to_pointer_assignment() {
     let err = check_source_err("int main() { char *p = 123; return 0; }");
@@ -5122,6 +5218,7 @@ fn still_rejects_implicit_nonzero_integer_to_pointer_assignment() {
     );
 }
 
+// C23: 6.5.9/pointers
 #[test]
 fn accepts_relational_comparison_between_compatible_pointers() {
     let typed_program = check_source("int main() { char buf[2]; return &buf[1] > &buf[0]; }");
@@ -5141,6 +5238,7 @@ fn accepts_relational_comparison_between_void_and_object_pointers() {
     check_source("int main() { char c; char *p = &c; void *v = p; return p <= v; }");
 }
 
+// C23: 6.5.9/pointers
 #[test]
 fn rejects_relational_comparison_between_incompatible_pointer_types() {
     let err = check_source_err("int main() { char c; int i; return &c < &i; }");
@@ -5165,6 +5263,7 @@ fn accepts_logical_operators_with_pointer_operands() {
     check_source("int main() { char *p = 0; return p && p; }");
 }
 
+// C23: 6.5.3.4/access
 #[test]
 fn direct_struct_member_access_resolves_field_type_and_offset() {
     let typed_program =
@@ -5191,6 +5290,7 @@ fn direct_struct_member_access_resolves_field_type_and_offset() {
     assert_eq!(*offset, 4);
 }
 
+// C23: 6.5.3.4/access
 #[test]
 fn pointer_struct_member_access_resolves_field_type_and_offset() {
     let typed_program = check_source(
@@ -5218,6 +5318,7 @@ fn pointer_struct_member_access_resolves_field_type_and_offset() {
     assert_eq!(*offset, 4);
 }
 
+// C23: 6.5.3.4/lvalue
 #[test]
 fn struct_member_access_is_assignable_lvalue() {
     let typed_program =
@@ -5239,6 +5340,7 @@ fn struct_member_access_is_assignable_lvalue() {
     ));
 }
 
+// C23: 6.5.3.4/lvalue
 #[test]
 fn pointer_struct_member_access_is_assignable_lvalue() {
     let typed_program = check_source(
@@ -5301,6 +5403,7 @@ fn complete_and_incomplete_structs_have_no_integer_properties() {
     }
 }
 
+// C23: 6.2.6.1/storage, 6.7.3.2/layout
 #[test]
 fn struct_layout_accounts_for_array_size_and_field_alignment() {
     let program = check_source(
@@ -5373,6 +5476,7 @@ fn resolves_standalone_completed_struct_tag_for_pointer_member_access() {
     assert_eq!(*offset, 0);
 }
 
+// C23: 6.7.3.4/tags
 #[test]
 fn rejects_duplicate_struct_tag_definition() {
     let err = check_source_err(
@@ -5382,6 +5486,7 @@ fn rejects_duplicate_struct_tag_definition() {
     assert_eq!(err.message, "redefinition of struct 'Point'");
 }
 
+// C23: 6.5.3.4/diagnostics
 #[test]
 fn rejects_direct_member_access_on_non_struct_type() {
     let err = check_source_err("int main() { int x; return x.value; }");
@@ -5389,6 +5494,7 @@ fn rejects_direct_member_access_on_non_struct_type() {
     assert_eq!(err.message, "type 'int' has no field named 'value'");
 }
 
+// C23: 6.5.3.4/diagnostics
 #[test]
 fn rejects_pointer_member_access_on_non_pointer_type() {
     let err = check_source_err("int main() { int x; return x->value; }");
@@ -5409,6 +5515,7 @@ fn rejects_pointer_member_access_through_pointer_to_non_struct_type() {
     );
 }
 
+// C23: 6.5.3.4/diagnostics
 #[test]
 fn rejects_unknown_struct_member_name() {
     let err = check_source_err("int main() { struct { int x; } item; return item.y; }");
@@ -5417,6 +5524,7 @@ fn rejects_unknown_struct_member_name() {
     assert!(err.message.ends_with("has no field named 'y'"));
 }
 
+// C23: 6.4.4.4/enumerators
 #[test]
 fn resolves_file_scope_enum_constants() {
     let typed_program =
@@ -5426,6 +5534,7 @@ fn resolves_file_scope_enum_constants() {
     assert_eq!(expr.ty, Type::Int);
 }
 
+// C23: 6.4.4.4/enumerators, 6.6p8/integers, 6.7.3.3/constants
 #[test]
 fn enum_constant_expression_can_reference_prior_enumerator() {
     let typed_program = check_source("enum { A = 1, B = A + 2 } value; int main() { return B; }");
@@ -5450,6 +5559,7 @@ fn enum_constant_expression_supports_bitwise_ops() {
     ));
 }
 
+// C23: 6.7.3.3/constants
 #[test]
 fn enum_constant_can_be_negative() {
     let typed_program =
@@ -5510,6 +5620,7 @@ fn resolves_standalone_enum_definition_before_use() {
     assert!(matches!(decls[0].init, Some(TypedInitializer::Expr(_))));
 }
 
+// C23: 6.7.3.4/identity
 #[test]
 fn anonymous_enum_definitions_have_distinct_ids() {
     let program = check_source("enum { A } a; enum { B } b; int main() { return 0; }");
@@ -5528,6 +5639,7 @@ fn anonymous_enum_definitions_have_distinct_ids() {
     assert_eq!(program.types.display(&a.ty).to_string(), "enum <anonymous>");
 }
 
+// C23: 6.2.5/enum
 #[test]
 fn rv32_enum_has_signed_int_properties_and_promotes_to_int() {
     let program = check_source("enum Color { RED } color; int main() { return 0; }");
@@ -5572,6 +5684,7 @@ fn rejects_unknown_enum_tag_reference() {
     assert_eq!(err.message, "unknown enum tag 'Mode'");
 }
 
+// C23: 6.7.3.3/constants
 #[test]
 fn rejects_duplicate_enum_constant_in_same_scope() {
     let err = check_source_err("enum { A, A } value; int main() { return 0; }");
@@ -5641,6 +5754,7 @@ fn conditional_rejects_incompatible_operands_at_question_mark() {
     }
 }
 
+// C23: 6.6p3/comma
 #[test]
 fn comma_in_constant_expression_is_rejected_before_evaluating_operands() {
     let source = "enum E { A = (1 / 0, 2) };";
@@ -5653,6 +5767,7 @@ fn comma_in_constant_expression_is_rejected_before_evaluating_operands() {
     assert_eq!(err.span, span_from(comma, comma + 1));
 }
 
+// C23: 6.6p3/comma
 #[test]
 fn comma_is_allowed_in_an_unevaluated_conditional_branch() {
     check_source("enum E { A = 1 ? 42 : (1, 2) }; int main() { return A; }");
@@ -5665,7 +5780,7 @@ fn comma_preserves_the_right_operands_narrow_type() {
     assert_eq!(expr.ty, Type::UnsignedShort);
 }
 
-// C23: 6.5.16p5/enum
+// C23: 6.5.16p5/enum, 6.6p8/lazy
 #[test]
 fn conditional_constant_in_enum_evaluates_only_selected_branches() {
     let program = check_source(
@@ -5679,6 +5794,7 @@ fn conditional_constant_in_enum_evaluates_only_selected_branches() {
     ));
 }
 
+// C23: 6.6p8/integers
 #[test]
 fn conditional_constant_in_case_label_is_folded_before_duplicate_check() {
     let err = check_source_err(
@@ -5787,6 +5903,7 @@ fn conditional_constant_wraps_unsigned_product_before_null_pointer_check() {
     check_source("int main() { int *p = 1 ? (4294967295U * 4294967295U - 1U) : 1; return 0; }");
 }
 
+// C23: 6.2.5/wrapping
 #[test]
 fn conditional_constant_wraps_unsigned_product_in_enum() {
     let program =
@@ -5798,6 +5915,7 @@ fn conditional_constant_wraps_unsigned_product_in_enum() {
     ));
 }
 
+// C23: 6.6p4/overflow
 #[test]
 fn signed_product_overflow_does_not_fold_to_zero() {
     let program = check_source("int main() { return 65536 * 65536; }");
@@ -5840,6 +5958,7 @@ fn unsigned_negation_wraps_at_32_bits() {
     assert_eq!(expr.eval_integer_constant_expr(), Ok(i64::from(u32::MAX)));
 }
 
+// C23: 6.6p4/overflow
 #[test]
 fn signed_negation_rejects_minimum_int_overflow() {
     let program = check_source("int main() { return -(0 - 2147483647 - 1); }");
@@ -5860,6 +5979,7 @@ fn assert_folded_integer(source: &str, expected: Result<i64, ConstEvalErrorKind>
     );
 }
 
+// C23: 6.5.6/arithmetic
 #[test]
 fn folds_signed_division_toward_zero() {
     assert_folded_integer("-7 / 2", Ok(-3));
@@ -5870,6 +5990,7 @@ fn folds_signed_remainder_with_dividend_sign() {
     assert_folded_integer("-7 % 2", Ok(-1));
 }
 
+// C23: 6.3.1.8/integer
 #[test]
 fn folds_unsigned_division_after_converting_negative_operand() {
     assert_folded_integer("-1 / 2U", Ok(2_147_483_647));
@@ -5880,6 +6001,7 @@ fn folds_unsigned_remainder_after_converting_negative_operand() {
     assert_folded_integer("-1 % 2U", Ok(1));
 }
 
+// C23: 6.6p4/division
 #[test]
 fn rejects_invalid_constant_division_and_remainder() {
     for op in ["/", "%"] {
@@ -5894,26 +6016,31 @@ fn rejects_invalid_constant_division_and_remainder() {
     }
 }
 
+// C23: 6.5.10/equality
 #[test]
 fn folds_equality_after_unsigned_conversion() {
     assert_folded_integer("-1 == 4294967295U", Ok(1));
 }
 
+// C23: 6.5.9/order
 #[test]
 fn folds_ordering_after_unsigned_conversion() {
     assert_folded_integer("-1 > 0U", Ok(1));
 }
 
+// C23: 6.5.13/or
 #[test]
 fn folds_bitwise_result_at_unsigned_width() {
     assert_folded_integer("-1 | 0U", Ok(i64::from(u32::MAX)));
 }
 
+// C23: 6.2.5/wrapping
 #[test]
 fn folds_unsigned_left_shift_at_32_bits() {
     assert_folded_integer("2147483648U << 1", Ok(0));
 }
 
+// C23: 6.6p8/lazy
 #[test]
 fn logical_constants_skip_unselected_division_by_zero() {
     assert_folded_integer("0 && (1 / 0)", Ok(0));
@@ -5928,6 +6055,7 @@ fn folds_signed_bitwise_results_with_sign_extension() {
     assert_folded_integer("-1 ^ 1", Ok(-2));
 }
 
+// C23: 6.5.8/shifts
 #[test]
 fn right_shift_uses_promoted_left_operand_signedness() {
     assert_folded_integer("-4 >> 1U", Ok(-2));
@@ -5935,6 +6063,7 @@ fn right_shift_uses_promoted_left_operand_signedness() {
     assert_folded_integer("2147483648U >> 31", Ok(1));
 }
 
+// C23: 6.6p4/shifts
 #[test]
 fn shifts_reject_counts_outside_32_bit_width() {
     for op in ["<<", ">>"] {
@@ -5949,12 +6078,14 @@ fn shifts_reject_counts_outside_32_bit_width() {
     }
 }
 
+// C23: 6.6p4/shifts
 #[test]
 fn signed_left_shift_rejects_unrepresentable_results() {
     assert_folded_integer("1 << 30", Ok(1_073_741_824));
     assert_folded_integer("1 << 31", Err(ConstEvalErrorKind::Overflow));
 }
 
+// C23: 6.6p4/shifts
 #[test]
 fn signed_left_shift_rejects_negative_left_operand() {
     assert_folded_integer("-1 << 1", Err(ConstEvalErrorKind::InvalidShift));
@@ -5983,6 +6114,7 @@ fn global_conditional_reports_division_by_zero_in_selected_branch() {
     assert_eq!(err.span, span_from(slash, slash + 1));
 }
 
+// C23: 6.6p4/division
 #[test]
 fn global_array_reports_division_by_zero_in_later_element() {
     let source = "int a[2] = {7, 0 ? 42 : 1 / 0}; int main(void) { return a[1]; }";
@@ -6107,6 +6239,7 @@ fn constant_cast_does_not_fold_through_pointers() {
     assert_folded_integer("(int)(int *)0", Err(ConstEvalErrorKind::NotConstant));
 }
 
+// C23: 6.5.4.3/logical
 #[test]
 fn constant_unary_logical_not() {
     assert_folded_integer("!0", Ok(1));
@@ -6116,6 +6249,7 @@ fn constant_unary_logical_not() {
     assert_folded_integer("!(1 / 0)", Err(ConstEvalErrorKind::DivisionByZero));
 }
 
+// C23: 6.5.4.3/complement
 #[test]
 fn constant_unary_bitwise_not() {
     assert_folded_integer("~0", Ok(-1));
@@ -6125,12 +6259,14 @@ fn constant_unary_bitwise_not() {
     assert_folded_integer("~4294967295U", Ok(0));
 }
 
+// C23: 6.7.7.3/arrays
 #[test]
 fn rejects_zero_length_array_declaration() {
     let err = check_source_err("int main() { char buf[0]; return 0; }");
     assert_eq!(err.message, "array length must be greater than 0, got '0'");
 }
 
+// C23: 6.6p8/integers, 6.7.7.3/arrays
 #[test]
 fn resolves_array_bounds_from_enum_constants_and_arithmetic() {
     let program = check_source("enum { LIMIT = 7 }; int data[LIMIT + 1]; int main() { return 0; }");
@@ -6169,6 +6305,7 @@ fn sizeof_uses_the_nearest_typedef_and_restores_the_outer_type() {
     );
 }
 
+// C23: 6.7.9/arrays
 #[test]
 fn incomplete_array_typedef_infers_each_objects_length_independently() {
     let program = check_source(
@@ -6186,11 +6323,13 @@ fn incomplete_array_typedef_infers_each_objects_length_independently() {
     );
 }
 
+// C23: 6.7.3.4/tags
 #[test]
 fn completed_struct_is_visible_through_earlier_typedef() {
     check_source("typedef struct S S; struct S { int x; }; S s; int main() { return s.x; }");
 }
 
+// C23: 6.7.3.4/tags
 #[test]
 fn completed_struct_is_visible_through_earlier_pointer_typedef() {
     check_source(
@@ -6219,16 +6358,19 @@ fn local_enum_typedef_can_shadow_an_outer_tag() {
     );
 }
 
+// C23: 6.7.9/aliases
 #[test]
 fn comma_separated_typedefs_define_enumerators_once() {
     check_source("int main() { typedef enum { X } A, *P; return sizeof(A); }");
 }
 
+// C23: 6.7.9/aliases
 #[test]
 fn comma_separated_typedefs_define_struct_once() {
     check_source("int main() { typedef struct S { int x; } A, *P; return sizeof(A); }");
 }
 
+// C23: 6.7.9/aliases
 #[test]
 fn shared_declaration_gives_anonymous_typedefs_one_identity() {
     check_source(
@@ -6237,6 +6379,7 @@ fn shared_declaration_gives_anonymous_typedefs_one_identity() {
     );
 }
 
+// C23: 6.7.1/groups
 #[test]
 fn shared_declaration_preserves_identity_in_a_later_initializer() {
     check_source("int main() { struct { int x; } a, *p = &a; return 0; }");
@@ -6247,6 +6390,7 @@ fn shared_declaration_defines_a_local_tag_once() {
     check_source("int main() { struct S { int x; } a, *p = &a; return 0; }");
 }
 
+// C23: 6.7.3.2/fields
 #[test]
 fn shared_declaration_preserves_identity_across_struct_fields() {
     check_source(
@@ -6255,11 +6399,13 @@ fn shared_declaration_preserves_identity_across_struct_fields() {
     );
 }
 
+// C23: 6.7.1/groups
 #[test]
 fn shared_declaration_keeps_the_base_type_after_shadowing() {
     check_source("typedef int T; int main() { T T = 1, n = T; return n; }");
 }
 
+// C23: 6.7.3.4/identity
 #[test]
 fn separate_declarations_keep_identical_anonymous_structs_distinct() {
     let err = check_source_err(
@@ -6280,6 +6426,7 @@ fn earlier_typedef_is_visible_in_later_array_bound() {
     );
 }
 
+// C23: 6.2.1/visibility
 #[test]
 fn object_shadows_typedef_in_its_own_initializer() {
     let program = check_source("typedef int T; int main() { char T = sizeof(T); return T; }");
@@ -6292,6 +6439,7 @@ fn object_shadows_typedef_in_its_own_initializer() {
     assert_eq!(init.eval_integer_constant_expr(), Ok(1));
 }
 
+// C23: 6.2.3/members
 #[test]
 fn struct_field_name_does_not_hide_a_typedef() {
     check_source("typedef int T; struct S { char T; T value; }; int main() { return 0; }");
@@ -6305,20 +6453,22 @@ fn rejects_named_void_alias_in_prototype() {
     assert_eq!(&source[err.span.start..err.span.end], "V");
 }
 
+// C23: 6.5.4.4p1/incomplete
 #[test]
 #[ignore = "sizeof calls Type::size on an incomplete type"]
 fn rejects_incomplete_sizeof_in_array_bound() {
     check_source_err("int main() { int a[sizeof(struct Unknown)]; return 0; }");
 }
 
+// ABI: ABI.2/oversize
 #[test]
 #[ignore = "array byte count exceeds RV32 address space and reaches codegen"]
 fn rejects_array_whose_computed_size_exceeds_rv32() {
     check_source_err("int main() { int a[1u - 2]; return 0; }");
 }
 
+// C23: 6.5.3.2p3/rows
 #[test]
-#[ignore = "array declarators reverse the dimensions"]
 fn sizeof_row_uses_inner_array_bound() {
     let program = check_source("int main() { int m[1 + 1][3]; return sizeof(m[0]); }");
     let body = &first_typed_function(&program).body;
@@ -6328,12 +6478,14 @@ fn sizeof_row_uses_inner_array_bound() {
     );
 }
 
+// C23: 6.2.1/hiding
 #[test]
 #[ignore = "function lookup skips a nearer typedef"]
 fn local_typedef_hides_a_global_function_in_call_expressions() {
     check_source_err("int f() { return 3; } int main() { typedef int f; return f(); }");
 }
 
+// C23: 6.7.7.4p9/void
 #[test]
 fn sole_unnamed_void_alias_gives_function_pointer_zero_parameters() {
     check_source("typedef void V; int call(int (*f)(V)) { return f(); } int main() { return 0; }");
@@ -6348,6 +6500,7 @@ fn rejects_named_and_mixed_void_aliases_in_function_pointers() {
     }
 }
 
+// C23: 6.7.7.4p9/void
 #[test]
 fn sole_unnamed_void_alias_gives_prototype_zero_parameters() {
     check_source("typedef void V; int f(V); int main() { return f(); }");
@@ -6374,12 +6527,14 @@ fn rejects_function_definition_with_unnamed_parameter() {
     assert_eq!(err.span, span_from(11, 14));
 }
 
+// C23: 6.9.2/definitions
 #[test]
 fn sole_unnamed_void_alias_gives_definition_zero_parameters() {
     let program = check_source("typedef void V; int f(V) { return 1; } int main() { return f(); }");
     assert!(first_typed_function(&program).params.is_empty());
 }
 
+// C23: 6.2.3/tags
 #[test]
 fn tag_namespace_rejects_different_kinds_in_the_same_scope() {
     for declarations in [
@@ -6390,11 +6545,13 @@ fn tag_namespace_rejects_different_kinds_in_the_same_scope() {
     }
 }
 
+// C23: 6.2.3/tags
 #[test]
 fn tag_namespace_allows_an_ordinary_name_with_the_same_spelling() {
     check_source("struct Item { int x; }; int Item; int main() { return Item; }");
 }
 
+// C23: 6.2.3/tags
 #[test]
 fn tag_namespace_restores_outer_struct_after_inner_enum() {
     check_source(
@@ -6410,4 +6567,70 @@ fn tag_namespace_restores_outer_struct_after_inner_enum() {
 #[test]
 fn incomplete_struct_tag_prevents_same_scope_enum_definition() {
     check_source_err("struct Item *p; enum Item { RED }; int main() { return 0; }");
+}
+
+// C23: 6.7.7.3/matrix
+#[test]
+#[ignore = "the global declarator path reverses array dimensions"]
+fn global_matrix_row_uses_inner_bound() {
+    let program = check_source("int m[2][3]; int main(void) { return sizeof(m[0]); }");
+    let body = &first_typed_function(&program).body;
+    assert_eq!(
+        typed_return_expr(body.last().unwrap()).eval_integer_constant_expr(),
+        Ok(12)
+    );
+}
+
+// C23: 6.5.4.4p1/function
+#[test]
+#[ignore = "sizeof reaches layout with a function type"]
+fn rejects_sizeof_function_designator() {
+    let err = check_source_err("int f(void) { return 0; } int main(void) { return sizeof(f); }");
+    assert!(err.message.contains("function"), "{}", err.message);
+}
+
+// C23: 6.5.17.1p2/const
+#[test]
+#[ignore = "const qualifiers are dropped"]
+fn rejects_store_to_const_object() {
+    check_source_err("int main(void) { const int x = 0; x = 1; return x; }");
+}
+
+// C23: 6.9.3/tentative
+#[test]
+#[ignore = "compatible tentative definitions are rejected as duplicates"]
+fn accepts_repeated_tentative_definitions() {
+    check_source("int x; int x; int main(void) { return x; }");
+}
+
+// C23: 6.5.5/void
+#[test]
+#[ignore = "casts to void are rejected"]
+fn accepts_explicit_void_cast() {
+    check_source("int main(void) { int x = 0; (void)x; return 0; }");
+}
+
+// C23: 6.7.11/inference
+#[test]
+#[ignore = "array bounds are only inferred for strings"]
+fn infers_array_bound_from_initializer_list() {
+    let program = check_source("int main(void) { int x[] = {1,2}; return sizeof(x); }");
+    let body = &first_typed_function(&program).body;
+    assert_eq!(
+        typed_return_expr(body.last().unwrap()).eval_integer_constant_expr(),
+        Ok(8)
+    );
+}
+
+// C23: 6.9.2/unnamed
+#[test]
+#[ignore = "definitions currently require parameter names"]
+fn accepts_unnamed_parameter_in_definition() {
+    check_source("int f(int) { return 1; } int main(void) { return f(0); }");
+}
+
+// C23: 6.2.2/external, 6.7.2/storage
+#[test]
+fn accepts_external_function_prototype() {
+    check_source("extern int f(int); int main(void) { return f(42); }");
 }

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet · C23 conformance</title>
+<style>
+:root { color-scheme:light; font:16px/1.5 system-ui,sans-serif; color:#1c303c; background:#f4f7f8 }
+* { box-sizing:border-box }
+body { max-width:1140px; margin:auto; padding:2.5rem 4% 6rem }
+a { color:#096079; text-underline-offset:3px }
+header { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.6rem; font-size:.9rem }
+header strong { text-transform:uppercase; letter-spacing:.15em }
+h1 { font-size:clamp(2rem,5vw,3.3rem); letter-spacing:-.045em; margin:2rem 0 0 }
+p { margin:.4rem 0; max-width:80ch }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:1rem; margin:1.7rem 0 }
+article,.scroll { background:white; border:1px solid #d9e2e6; border-radius:.8rem }
+article { padding:1rem 1.3rem 1.4rem }
+article h2 { margin:0 0 1rem; font-size:1.1rem }
+article p { display:flex; gap:.5rem; align-items:baseline; font-variant-numeric:tabular-nums; font-size:.9rem }
+b { margin-left:auto; font-size:1.1rem }
+small { color:#47606d }
+progress { display:block; width:100%; height:.65rem; accent-color:#086c83 }
+progress+ p { margin-top:1rem }
+progress:last-child { accent-color:#6054a3 }
+nav { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; padding:.8rem 0; background:#f4f7f8; position:sticky; top:0; z-index:1 }
+input,select { border:1px solid #adbec6; border-radius:.5rem; background:white; padding:.65rem; font:inherit; min-width:0 }
+input { flex:1 1 15rem }
+output { font-size:.88rem; margin-left:auto }
+main>div { scroll-margin-top:6rem }
+h2 { margin-top:2rem }
+h3 { margin:1.6rem 0 .55rem; font-weight:600 }
+.scroll { overflow:auto }
+table { width:100%; min-width:660px; border-collapse:collapse; table-layout:fixed; font-size:.92rem }
+th,td { padding:.72rem .9rem; text-align:left; vertical-align:top; overflow-wrap:anywhere }
+th { font-size:.78rem; letter-spacing:.04em; background:#eaf0f3; color:#415967 }
+th:first-child { width:18% }
+th:nth-child(3) { width:21% }
+th:last-child { width:22% }
+td { border-top:1px solid #e2e9ee }
+tr:hover { background:#f6fafb }
+td span { display:inline-block; border-radius:.35rem; padding:.12rem .46rem; font-weight:600; font-size:.81rem }
+.supported { color:#116241; background:#daf4e8 }
+.partial { color:#784709; background:#ffedc2 }
+.gap { color:#9b213c; background:#ffe1e5 }
+.unimplemented { color:#364f5d; background:#e8eef2 }
+.unaudited { color:#574195; background:#ede7ff }
+summary { cursor:pointer; color:#096079 }
+details a { display:block; font: .79rem/1.4 monospace; margin-top:.6rem }
+@media(max-width:680px){
+  nav{position:static}body{padding-top:1rem}
+  .cards{gap:.55rem}article{padding:.75rem 1rem}
+  article h2{margin:0 0 .35rem;font-size:1rem}
+  article p,progress+ p{margin:.25rem 0}progress{height:.4rem}
+  table,tbody{display:block;min-width:0}
+  thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  tr:not([hidden]){display:grid;grid-template-columns:1fr auto;align-items:center;padding:.8rem;gap:.45rem}
+  tr+tr{border-top:1px solid #d9e2e6}
+  td{border:none;padding:0}td:nth-child(2),td:last-child{grid-column:1/-1}
+  td:nth-child(3){grid-row:1;grid-column:2}
+}
+</style>
+<header><strong>Rivet / Compiler</strong><a href="https://github.com/kteal/rivet/blob/main/docs/CONFORMANCE.md">Method and catalog ↗</a></header>
+<h1>C23 conformance</h1>
+<p>Each tracked claim counts once. Supported claims require passing evidence.
+Audited claims include reviewed limitations and known gaps. These percentages cover the catalog only.</p>
+<div class="cards">$cards</div>
+<p><small>References use <a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf">WG14 N3220</a>
+and the <a href="https://riscv-non-isa.github.io/riscv-elf-psabi-doc/">RISC-V psABI</a>.
+Expand evidence to inspect its tests. A test can support multiple claims.</small></p>
+<nav aria-label="Filter claims">
+<input type="search" id="query" aria-label="Search claims" placeholder="Search rules, clauses or tests">
+<select aria-label="Status" id="state"><option value="">All statuses</option>$options</select>
+<select aria-label="Area" id="area"><option value="">All areas</option><option value="language">Language</option><option value="library">Library</option><option value="abi">ABI</option></select>
+<output id="total" aria-live="polite"></output>
+</nav>
+<p id="empty" hidden>No matching claims. Try another term or clear the filters.</p>
+<main>$tables</main>
+<script>
+const query = document.querySelector('#query');
+const state = document.querySelector('#state');
+const area = document.querySelector('#area');
+const groups = document.querySelectorAll('main > div');
+function filter() {
+  const search = query.value.trim().toLowerCase();
+  let count = 0;
+  for (const group of groups) {
+    for (const section of group.querySelectorAll('section')) {
+      const title = section.querySelector('h3').textContent;
+      for (const row of section.querySelectorAll('tbody tr')) {
+        row.hidden = (area.value && area.value !== group.id) ||
+          (state.value && row.dataset.state !== state.value) ||
+          !(title + ' ' + row.textContent).toLowerCase().includes(search);
+        if (!row.hidden) count++;
+      }
+      section.hidden = !section.querySelector('tbody tr:not([hidden])');
+    }
+    group.hidden = !group.querySelector('section:not([hidden])');
+  }
+  document.querySelector('#empty').hidden = count !== 0;
+  document.querySelector('#total').textContent = count + (count === 1 ? ' claim' : ' claims');
+}
+for (const field of [query, state, area]) field.addEventListener('input', filter);
+for (const link of document.querySelectorAll('article a')) {
+  link.addEventListener('click', () => {
+    area.value = link.hash.slice(1);
+    state.value = query.value = '';
+    filter();
+  });
+}
+filter();
+</script>
+</html>

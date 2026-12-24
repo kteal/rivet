@@ -1,0 +1,77 @@
+title = "Hosted library compatibility"
+domain = "library"
+
+[pages]
+"7.1" = 204
+"7.2" = 208
+"7.3" = 209
+"7.4" = 218
+"7.5" = 222
+"7.6" = 223
+"7.7" = 235
+"7.8" = 236
+"7.9" = 239
+"7.10" = 240
+"7.11" = 241
+"7.12" = 247
+"7.13" = 296
+"7.14" = 298
+"7.15" = 301
+"7.16" = 302
+"7.17" = 306
+"7.18" = 317
+"7.19" = 325
+"7.20" = 326
+"7.21" = 327
+"7.22" = 330
+"7.23" = 334
+"7.24" = 369
+"7.25" = 388
+"7.26" = 389
+"7.27" = 398
+"7.28" = 403
+"7.29" = 413
+"7.30" = 423
+"7.31" = 428
+"7.32" = 464
+
+[supported]
+"7.23/file" = "Read the INI fixture through the hosted stream interface."
+"7.23/io" = "Count input bytes and write text through fgetc and putchar."
+
+[partial]
+"7.1/headers" = "Resolve the reduced standard header set with hosted programs."
+"7.4/isspace" = "Call isspace from the hosted INI parser."
+"7.21/definitions" = "Use the reduced size_t and NULL definitions in hosted code."
+"7.26/strings" = "Exercise strlen and strchr in hosted INI parsing."
+
+[unimplemented]
+"7.2/assert" = "Implement the active assertion macro beyond the empty stub."
+
+[unaudited]
+"7.3/header" = "Check target header compatibility for <complex.h>."
+"7.5/header" = "Check target header compatibility for <errno.h>."
+"7.6/header" = "Check target header compatibility for <fenv.h>."
+"7.7/header" = "Check target header compatibility for <float.h>."
+"7.8/header" = "Check target header compatibility for <inttypes.h>."
+"7.9/header" = "Check target header compatibility for <iso646.h>."
+"7.10/header" = "Check target header compatibility for <limits.h>."
+"7.11/header" = "Check target header compatibility for <locale.h>."
+"7.12/header" = "Check target header compatibility for <math.h>."
+"7.13/header" = "Check target header compatibility for <setjmp.h>."
+"7.14/header" = "Check target header compatibility for <signal.h>."
+"7.15/header" = "Check target header compatibility for <stdalign.h>."
+"7.16/header" = "Check target header compatibility for <stdarg.h>."
+"7.17/header" = "Check target header compatibility for <stdatomic.h>."
+"7.18/header" = "Check target header compatibility for <stdbit.h>."
+"7.19/header" = "Check target header compatibility for <stdbool.h>."
+"7.20/header" = "Check target header compatibility for <stdckdint.h>."
+"7.22/header" = "Check target header compatibility for <stdint.h>."
+"7.24/allocation" = "Verify malloc, realloc and free against the target C library."
+"7.25/header" = "Check target header compatibility for <stdnoreturn.h>."
+"7.27/header" = "Check target header compatibility for <tgmath.h>."
+"7.28/header" = "Check target header compatibility for <threads.h>."
+"7.29/header" = "Check target header compatibility for <time.h>."
+"7.30/header" = "Check target header compatibility for <uchar.h>."
+"7.31/header" = "Check target header compatibility for <wchar.h>."
+"7.32/header" = "Check target header compatibility for <wctype.h>."

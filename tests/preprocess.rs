@@ -31,6 +31,7 @@ fn preprocess_file_kinds(source: &str) -> Vec<TokenKind> {
         .collect()
 }
 
+// C23: 6.10.5/object
 #[test]
 fn expands_object_like_macro_tokens() {
     assert_eq!(
@@ -54,6 +55,7 @@ fn expands_object_like_macro_tokens() {
     );
 }
 
+// C23: 6.10.5/object
 #[test]
 fn expands_empty_object_like_macro_to_no_tokens() {
     assert_eq!(
@@ -77,6 +79,7 @@ fn expands_empty_object_like_macro_to_no_tokens() {
     );
 }
 
+// C23: 6.10.5.4/rescan
 #[test]
 fn expands_nested_object_like_macro_tokens() {
     assert_eq!(
@@ -100,6 +103,7 @@ fn expands_nested_object_like_macro_tokens() {
     );
 }
 
+// C23: 6.10.5/function, 6.10.5.1/substitution
 #[test]
 fn expands_function_like_macro_tokens() {
     assert_eq!(
@@ -129,6 +133,7 @@ fn expands_function_like_macro_tokens() {
     );
 }
 
+// C23: 6.10.5/whitespace
 #[test]
 fn define_with_space_before_paren_is_object_like() {
     assert_eq!(
@@ -180,6 +185,7 @@ fn define_negative_parenthesized_object_like_macro() {
     );
 }
 
+// C23: 5.1.1.2/splice
 #[test]
 fn splices_escaped_newlines_before_macro_expansion() {
     assert_eq!(
@@ -203,6 +209,7 @@ fn splices_escaped_newlines_before_macro_expansion() {
     );
 }
 
+// C23: 5.1.1.2/splice
 #[test]
 fn splices_crlf_escaped_newlines() {
     assert_eq!(
@@ -211,6 +218,7 @@ fn splices_crlf_escaped_newlines() {
     );
 }
 
+// C23: 6.10.5/function
 #[test]
 fn expands_zero_arg_function_like_macro_tokens() {
     assert_eq!(
@@ -234,6 +242,7 @@ fn expands_zero_arg_function_like_macro_tokens() {
     );
 }
 
+// C23: 6.10.5.1/substitution, 6.10.5.4/rescan
 #[test]
 fn expands_nested_function_like_macro_tokens() {
     assert_eq!(
@@ -277,6 +286,7 @@ fn expands_nested_function_like_macro_tokens() {
     );
 }
 
+// C23: 6.10.5/function
 #[test]
 fn leaves_function_like_macro_name_without_call_unchanged() {
     assert_eq!(
@@ -311,6 +321,7 @@ fn rejects_define_without_macro_name() {
     );
 }
 
+// C23: 6.10.5/arguments
 #[test]
 fn rejects_wrong_function_like_macro_arg_count() {
     let err = preprocess_source("#define ADD(x, y) x + y\nint main() { return ADD(1); }\n")
@@ -332,6 +343,7 @@ fn rejects_unsupported_preprocessor_directive() {
     );
 }
 
+// C23: 6.10.2/guards
 #[test]
 fn ifdef_keeps_defined_branch() {
     assert_eq!(
@@ -345,6 +357,7 @@ fn ifdef_keeps_defined_branch() {
     );
 }
 
+// C23: 6.10.2/guards
 #[test]
 fn ifdef_skips_undefined_branch() {
     assert_eq!(
@@ -358,6 +371,7 @@ fn ifdef_skips_undefined_branch() {
     );
 }
 
+// C23: 6.10.2/guards
 #[test]
 fn ifndef_keeps_undefined_branch() {
     assert_eq!(
@@ -371,6 +385,7 @@ fn ifndef_keeps_undefined_branch() {
     );
 }
 
+// C23: 6.10.2/guards
 #[test]
 fn ifndef_skips_defined_branch() {
     assert_eq!(
@@ -410,6 +425,7 @@ fn if_skips_zero_integer_literal_branch() {
     );
 }
 
+// C23: 6.10.2/conditions
 #[test]
 fn if_treats_undefined_identifier_as_zero() {
     assert_eq!(
@@ -423,6 +439,7 @@ fn if_treats_undefined_identifier_as_zero() {
     );
 }
 
+// C23: 6.10.2/conditions
 #[test]
 fn if_keeps_nonzero_object_like_macro_branch() {
     assert_eq!(
@@ -475,6 +492,7 @@ fn if_supports_logical_not() {
     );
 }
 
+// C23: 6.10.2/conditions
 #[test]
 fn if_supports_logical_and_or() {
     assert_eq!(
@@ -490,6 +508,7 @@ fn if_supports_logical_and_or() {
     );
 }
 
+// C23: 6.10.2/conditions
 #[test]
 fn if_supports_relational_and_equality_operators() {
     assert_eq!(
@@ -518,6 +537,7 @@ fn if_supports_parenthesized_expressions() {
     );
 }
 
+// C23: 6.10.2/defined
 #[test]
 fn if_supports_defined_operator_forms() {
     assert_eq!(
@@ -536,6 +556,7 @@ fn if_supports_defined_operator_forms() {
     );
 }
 
+// C23: 6.10.2/chains
 #[test]
 fn elif_keeps_first_matching_branch() {
     assert_eq!(
@@ -549,6 +570,7 @@ fn elif_keeps_first_matching_branch() {
     );
 }
 
+// C23: 6.10.2/chains
 #[test]
 fn elif_skips_after_taken_if_branch() {
     assert_eq!(
@@ -562,6 +584,7 @@ fn elif_skips_after_taken_if_branch() {
     );
 }
 
+// C23: 6.10.2/chains
 #[test]
 fn else_runs_after_untaken_elif_branch() {
     assert_eq!(
@@ -575,6 +598,7 @@ fn else_runs_after_untaken_elif_branch() {
     );
 }
 
+// C23: 6.10.2/chains
 #[test]
 fn else_switches_to_untaken_branch() {
     assert_eq!(
@@ -601,6 +625,7 @@ fn else_skips_when_first_branch_was_taken() {
     );
 }
 
+// C23: 6.10.2/skipped
 #[test]
 fn nested_conditionals_stay_inactive_under_inactive_parent() {
     assert_eq!(
@@ -616,6 +641,7 @@ fn nested_conditionals_stay_inactive_under_inactive_parent() {
     );
 }
 
+// C23: 6.10.2/skipped
 #[test]
 fn inactive_define_does_not_define_macro() {
     assert_eq!(
@@ -631,6 +657,7 @@ fn inactive_define_does_not_define_macro() {
     );
 }
 
+// C23: 6.10.2/skipped
 #[test]
 fn inactive_unsupported_directive_is_skipped() {
     assert_eq!(
@@ -644,6 +671,7 @@ fn inactive_unsupported_directive_is_skipped() {
     );
 }
 
+// C23: 6.4.7/headers, 6.10.3/angle, 7.1/headers
 #[test]
 fn angle_include_uses_reduced_include_directory() {
     assert_eq!(
@@ -660,6 +688,7 @@ fn angle_include_uses_reduced_include_directory() {
     );
 }
 
+// C23: 6.10.1/structure
 #[test]
 fn rejects_else_without_open_conditional() {
     let err = preprocess_source("#else\nint x;\n").expect_err("preprocessing should fail");
@@ -670,6 +699,7 @@ fn rejects_else_without_open_conditional() {
     );
 }
 
+// C23: 6.10.1/structure
 #[test]
 fn rejects_endif_without_open_conditional() {
     let err = preprocess_source("#endif\nint x;\n").expect_err("preprocessing should fail");
@@ -680,6 +710,7 @@ fn rejects_endif_without_open_conditional() {
     );
 }
 
+// C23: 6.10.1/structure
 #[test]
 fn rejects_elif_without_open_conditional() {
     let err = preprocess_source("#elif 1\nint x;\n").expect_err("preprocessing should fail");
@@ -706,9 +737,49 @@ fn rejects_duplicate_else() {
     assert_eq!(err.message, "cannot use duplicate #else");
 }
 
+// C23: 6.10.1/structure
 #[test]
 fn rejects_unterminated_conditional() {
     let err = preprocess_source("#ifdef A\nint x;\n").expect_err("preprocessing should fail");
 
     assert_eq!(err.message, "unterminated conditional directive");
+}
+
+// C23: 6.10.9p1/null
+#[test]
+#[ignore = "a null directive currently requires a directive name"]
+fn ignores_null_directive() {
+    assert_eq!(
+        preprocess_kinds("#\nint x;\n"),
+        preprocess_kinds("int x;\n")
+    );
+}
+
+// C23: 6.10.2/arithmetic
+#[test]
+#[ignore = "addition in a preprocessing condition is rejected"]
+fn evaluates_addition_in_if_condition() {
+    assert_eq!(
+        preprocess_kinds("#if 1 + 2 == 3\nint x;\n#endif\n"),
+        preprocess_kinds("int x;\n")
+    );
+}
+
+// C23: 6.10.8p1/unknown
+#[test]
+#[ignore = "unknown pragmas currently stop translation"]
+fn ignores_unknown_pragma() {
+    assert_eq!(
+        preprocess_kinds("#pragma rivet_unknown\nint x;\n"),
+        preprocess_kinds("int x;\n")
+    );
+}
+
+// C23: 6.10.10.1p3/cpp
+#[test]
+fn cplusplus_is_not_predefined() {
+    assert_eq!(
+        preprocess_kinds("#ifdef __cplusplus\nint cpp;\n#else\nint c;\n#endif\n"),
+        preprocess_kinds("int c;\n")
+    );
 }

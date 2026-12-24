@@ -1,0 +1,108 @@
+title = "Declarations"
+domain = "language"
+
+[pages]
+"6.7.1" = 110
+"6.7.2" = 111
+"6.7.3.1" = 116
+"6.7.3.2" = 117
+"6.7.3.3" = 122
+"6.7.3.4" = 127
+"6.7.3.5" = 130
+"6.7.3.6" = 130
+"6.7.4.1" = 133
+"6.7.4.2" = 135
+"6.7.5" = 137
+"6.7.6" = 138
+"6.7.7.1" = 139
+"6.7.7.2" = 140
+"6.7.7.3" = 141
+"6.7.7.4" = 143
+"6.7.8" = 145
+"6.7.9" = 146
+"6.7.10" = 147
+"6.7.11" = 149
+"6.7.12" = 155
+"6.7.13.2" = 155
+"6.7.13.3" = 157
+"6.7.13.4" = 158
+"6.7.13.5" = 158
+"6.7.13.6" = 159
+"6.7.13.7" = 160
+"6.7.13.8.2" = 163
+"6.7.13.8.3" = 163
+
+[supported]
+"6.7.1/groups" = "Resolve a shared declaration type once and process objects in order."
+"6.7.1/duplicates" = "Reject duplicate block objects in one scope."
+"6.7.3.1/char" = "Distinguish plain, signed and unsigned char."
+"6.7.3.1/short" = "Accept reordered short specifiers and preserve halfword storage."
+"6.7.3.1/int" = "Resolve bare signed and unsigned as integer specifiers."
+"6.7.3.1/long" = "Parse signed and unsigned long with optional int."
+"6.7.3.1/bool" = "Recognize bool and _Bool and reject width modifiers."
+"6.7.3.1/combinations" = "Diagnose repeated or conflicting integer specifiers."
+"6.7.3.2/fields" = "Preserve one anonymous member type across a field group."
+"6.7.3.2/layout" = "Lay out ordered struct fields with padding."
+"6.7.3.3/enums" = "Define anonymous and tagged enumerations."
+"6.7.3.3/constants" = "Resolve explicit and negative enumerators and diagnose duplicates."
+"6.7.3.4/tags" = "Complete opaque struct tags once through earlier aliases."
+"6.7.3.4/identity" = "Keep separate anonymous type definitions distinct."
+"6.7.7.1/grouping" = "Respect grouping of pointer and array declarators."
+"6.7.7.2/pointers" = "Declare nested pointers and function pointers."
+"6.7.7.3/arrays" = "Resolve fixed positive array bounds and reject zero."
+"6.7.7.3/function-elements" = "Reject complete and incomplete arrays of functions."
+"6.7.7.4/prototypes" = "Allow unnamed parameters in prototypes."
+"6.7.7.4p1/results" = "Reject functions returning arrays or functions."
+"6.7.7.4p9/void" = "Treat a sole unnamed void parameter as an empty list."
+"6.7.8/abstract" = "Parse pointer type names in casts and sizeof."
+"6.7.9/aliases" = "Share a base definition across comma-separated typedefs."
+"6.7.9/arrays" = "Reuse array aliases across scopes and inferred lengths."
+"6.7.9/function-pointer" = "Form pointers from function aliases."
+"6.7.11p1/lists" = "Accept trailing commas and empty initializer lists."
+"6.7.11p3/excess" = "Reject excess array initializer elements."
+"6.7.11p11/zero" = "Zero-initialize static integers and struct arrays."
+"6.7.11p15/strings" = "Initialize explicit and inferred character arrays from strings."
+"6.7.11p22/tail" = "Zero-fill omitted elements of local and global arrays."
+
+[partial]
+"6.7.2/storage" = "Recognize file-scope static and function extern specifiers."
+"6.7.4.1/const" = "Parse const including repeated qualifiers, without preserving it."
+"6.7.11p12/scalar" = "Convert scalar expression initializers to object type."
+
+[gap]
+"6.7.7.3/matrix" = "Preserve the inner bound of a global multidimensional array."
+"6.7.7.4p7/adjust" = "Adjust a function parameter alias to a pointer."
+"6.7.9/declaration" = "Use a function alias to declare a function."
+"6.7.11/inference" = "Infer array length from a nonempty braced list."
+
+[unimplemented]
+"6.7.2/static-local" = "Preserve block-scope static objects across calls."
+"6.7.2/extern-object" = "Accept extern object declarations."
+"6.7.2/register" = "Enforce register object constraints."
+"6.7.2/constexpr" = "Declare constexpr objects."
+"6.7.3.1/long-long" = "Support long long and unsigned long long."
+"6.7.3.1/bitint" = "Support bit-precise integer types."
+"6.7.3.1/floating" = "Support real and complex floating type specifiers."
+"6.7.3.2/unions" = "Lay out union members in shared storage."
+"6.7.3.2/bitfields" = "Declare and access bit-fields."
+"6.7.3.2/flexible" = "Support a trailing flexible array member."
+"6.7.3.3/underlying" = "Accept a fixed underlying enum type."
+"6.7.3.5/atomic" = "Support atomic type specifiers."
+"6.7.3.6/typeof" = "Resolve typeof and typeof_unqual."
+"6.7.4.1/volatile" = "Preserve volatile access semantics."
+"6.7.4.2/restrict" = "Support restrict-qualified pointers."
+"6.7.5/function" = "Support inline function declarations."
+"6.7.6/alignment" = "Apply an explicit alignment specifier."
+"6.7.7.3/vla" = "Evaluate variable array bounds at block entry."
+"6.7.10/auto" = "Infer an object type from its initializer."
+"6.7.11/designators" = "Select array or struct members with designated initializers."
+"6.7.11/aggregates" = "Initialize nested structures and unions."
+"6.7.12/assertions" = "Evaluate static_assert declarations."
+"6.7.13.2/attributes" = "Parse standard attribute lists."
+"6.7.13.3/nodiscard" = "Recognize nodiscard."
+"6.7.13.4/unused" = "Recognize maybe_unused."
+"6.7.13.5/deprecated" = "Recognize deprecated."
+"6.7.13.6/fallthrough" = "Recognize fallthrough statements."
+"6.7.13.7/noreturn" = "Recognize noreturn declarations."
+"6.7.13.8.2/reproducible" = "Recognize reproducible function types."
+"6.7.13.8.3/unsequenced" = "Recognize unsequenced function types."

@@ -1,0 +1,47 @@
+title = "Statements and blocks"
+domain = "language"
+
+[pages]
+"6.8.1" = 165
+"6.8.2" = 166
+"6.8.3" = 166
+"6.8.4" = 166
+"6.8.5.1" = 167
+"6.8.5.2" = 167
+"6.8.5.3" = 167
+"6.8.6.1" = 168
+"6.8.6.2" = 169
+"6.8.6.3" = 169
+"6.8.6.4" = 169
+"6.8.7.1" = 169
+"6.8.7.2" = 169
+"6.8.7.3" = 170
+"6.8.7.4" = 171
+"6.8.7.5" = 171
+
+[supported]
+"6.8.1/blocks" = "Use outer declarations inside nested statements."
+"6.8.2/labels" = "Parse stacked case labels and restrict them to switches."
+"6.8.3/mixed" = "Mix local declarations and statements within blocks."
+"6.8.4/expression" = "Evaluate expression statements and accept null statements."
+"6.8.5.1/nesting" = "Scope declarations in selection substatements."
+"6.8.5.2/branches" = "Select an if branch with or without an else clause."
+"6.8.5.3/dispatch" = "Evaluate the control once and dispatch to matching labels or default."
+"6.8.5.3/types" = "Require integer controls and integer constant cases."
+"6.8.5.3/duplicates" = "Reject duplicate defaults and converted case values."
+"6.8.5.3/nesting" = "Isolate nested switch labels and retain loop targets."
+"6.8.6.1/scope" = "Limit a loop declaration to the loop scope."
+"6.8.6.2/while" = "Evaluate while conditions before the body."
+"6.8.6.3/do" = "Execute a do body before its first condition."
+"6.8.6.4/for" = "Support declaration initializers and omitted for clauses."
+"6.8.7.3/continue" = "Continue to the correct loop step and diagnose stray continue."
+"6.8.7.4/break" = "Exit the enclosing loop or switch and diagnose stray break."
+"6.8.7.5/return" = "Convert return values and permit bare return in void functions."
+"6.8.7.5/constraints" = "Reject missing or unexpected return values."
+
+[partial]
+"6.8.7.1/jumps" = "Parse break, continue and return in the jump grammar. Goto remains unsupported."
+
+[unimplemented]
+"6.8.2/named" = "Support identifier labels and jumps to them."
+"6.8.7.2/goto" = "Transfer control to an identifier label."
