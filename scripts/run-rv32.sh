@@ -20,7 +20,12 @@ if [ ! -f "$source_file" ]; then
     exit 1
 fi
 
-for tool in cargo riscv32-unknown-linux-gnu-gcc qemu-riscv32; do
+rivet=(cargo run --quiet --)
+if [[ -n "${RIVET_BIN:-}" ]]; then
+    rivet=("$RIVET_BIN")
+fi
+
+for tool in "${rivet[0]}" riscv32-unknown-linux-gnu-as riscv32-unknown-linux-gnu-ld qemu-riscv32; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "error: missing required tool: $tool" >&2
         echo "run this script inside: nix develop" >&2
@@ -35,7 +40,7 @@ asm_file="$workdir/program.s"
 start_file="$workdir/start.s"
 exe_file="$workdir/program"
 
-cargo run --quiet -- "$source_file" > "$asm_file"
+"${rivet[@]}" "$source_file" > "$asm_file"
 
 cat > "$start_file" <<'EOF'
 .globl _start
@@ -45,16 +50,13 @@ _start:
     ecall
 EOF
 
-riscv32-unknown-linux-gnu-gcc \
-    -nostdlib \
-    -nostartfiles \
-    -march=rv32im \
-    -mabi=ilp32 \
-    -Wl,-m,elf32lriscv \
-    -Wl,-e,_start \
-    -o "$exe_file" \
-    "$start_file" \
-    "$asm_file"
+riscv32-unknown-linux-gnu-as \
+    -march=rv32im -mabi=ilp32 \
+    -o "$workdir/program.o" "$start_file" "$asm_file"
+
+riscv32-unknown-linux-gnu-ld \
+    -m elf32lriscv -e _start \
+    -o "$exe_file" "$workdir/program.o"
 
 set +e
 qemu-riscv32 "$exe_file"

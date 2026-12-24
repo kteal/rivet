@@ -63,9 +63,14 @@ scripts/run-rv32-libc.sh --expect 0 tests/programs/inih/harness.c
 scripts/run-rv32-libc.sh --expect 0 tests/programs/inih/file_harness.c
 ```
 
-Without Nix, install `riscv32-unknown-linux-gnu-gcc` and `qemu-riscv32`
-alongside Rust and Cargo. The hosted runner also needs a matching RV32
-glibc sysroot.
+Without Nix, install Rust, Cargo, and `qemu-riscv32`. The freestanding
+runner uses `riscv32-unknown-linux-gnu-as` and `riscv32-unknown-linux-gnu-ld`
+from GNU binutils. The hosted runner uses `riscv32-unknown-linux-gnu-gcc`
+and a matching RV32 glibc sysroot.
+
+Both scripts use `cargo run` by default. Set `RIVET_BIN` to the path of an
+already built Rivet executable to skip Cargo. The QEMU tests set this
+automatically using the binary Cargo built for the test suite.
 
 ## Development
 

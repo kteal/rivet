@@ -32,7 +32,12 @@ if [ ! -f "$source_file" ]; then
     exit 1
 fi
 
-for tool in cargo riscv32-unknown-linux-gnu-gcc qemu-riscv32; do
+rivet=(cargo run --quiet --)
+if [[ -n "${RIVET_BIN:-}" ]]; then
+    rivet=("$RIVET_BIN")
+fi
+
+for tool in "${rivet[0]}" riscv32-unknown-linux-gnu-gcc qemu-riscv32; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "error: missing required tool: $tool" >&2
         echo "run this script inside: nix develop" >&2
@@ -54,7 +59,7 @@ trap 'rm -rf "$workdir"' EXIT
 asm_file="$workdir/program.s"
 exe_file="$workdir/program"
 
-cargo run --quiet -- "$source_file" > "$asm_file"
+"${rivet[@]}" "$source_file" > "$asm_file"
 
 riscv32-unknown-linux-gnu-gcc \
     -march=rv32imafd \

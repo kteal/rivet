@@ -1,13 +1,19 @@
 use std::fs;
 use std::process::Command;
 
+fn qemu_runner(script: &str) -> Command {
+    let mut command = Command::new(script);
+    command.env("RIVET_BIN", env!("CARGO_BIN_EXE_rivet"));
+    command
+}
+
 fn run_qemu_case(name: &str, source: &str, expected: i32) {
     let tempdir = tempfile::tempdir().expect("failed to create temporary directory");
     let path = tempdir.path().join(format!("{name}.c"));
 
     fs::write(&path, source).expect("failed to write temporary source file");
 
-    let status = Command::new("scripts/run-rv32.sh")
+    let status = qemu_runner("scripts/run-rv32.sh")
         .arg("--expect")
         .arg(expected.to_string())
         .arg(&path)
@@ -18,7 +24,7 @@ fn run_qemu_case(name: &str, source: &str, expected: i32) {
 }
 
 fn run_qemu_file(path: &str, expected: i32) {
-    let status = Command::new("scripts/run-rv32.sh")
+    let status = qemu_runner("scripts/run-rv32.sh")
         .arg("--expect")
         .arg(expected.to_string())
         .arg(path)
@@ -29,7 +35,7 @@ fn run_qemu_file(path: &str, expected: i32) {
 }
 
 fn run_qemu_libc_file(path: &str, expected: i32) {
-    let status = Command::new("scripts/run-rv32-libc.sh")
+    let status = qemu_runner("scripts/run-rv32-libc.sh")
         .arg("--expect")
         .arg(expected.to_string())
         .arg(path)
@@ -40,7 +46,7 @@ fn run_qemu_libc_file(path: &str, expected: i32) {
 }
 
 fn run_qemu_libc_file_with_args(path: &str, expected: i32, args: &[&str]) -> String {
-    let output = Command::new("scripts/run-rv32-libc.sh")
+    let output = qemu_runner("scripts/run-rv32-libc.sh")
         .arg("--expect")
         .arg(expected.to_string())
         .arg(path)
