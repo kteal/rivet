@@ -1,0 +1,89 @@
+// Use an independent assembly caller and callee so two Rivet functions
+// cannot accidentally agree on the same incorrect calling convention.
+use std::fmt::Write;
+use std::fs;
+use std::process::Command;
+
+fn run_probe(source: &str, harness: &str) -> i32 {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    fs::write(path.join("case.c"), source).unwrap();
+    fs::write(path.join("probe.s"), harness).unwrap();
+    let compiler = Command::new(env!("CARGO_BIN_EXE_rivet"))
+        .current_dir(path)
+        .arg("case.c")
+        .output()
+        .unwrap();
+    assert!(
+        compiler.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiler.stderr)
+    );
+    fs::write(path.join("case.s"), compiler.stdout).unwrap();
+    let status = Command::new("riscv32-unknown-linux-gnu-gcc")
+        .current_dir(path)
+        .args([
+            "-nostdlib",
+            "-static",
+            "-march=rv32im",
+            "-mabi=ilp32",
+            "probe.s",
+            "case.s",
+            "-o",
+            "case",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    Command::new("qemu-riscv32")
+        .current_dir(path)
+        .arg("./case")
+        .status()
+        .unwrap()
+        .code()
+        .expect("probe terminated by a signal")
+}
+
+// ABI: ABI.1/saved
+#[test]
+fn preserves_saved_registers_across_nested_call() {
+    let mut harness = String::from(".text\n.globl _start\n_start:\n");
+    for reg in 0..12 {
+        writeln!(harness, "li s{reg}, {}", 100 + reg).unwrap();
+    }
+    harness.push_str("call main\n");
+    for reg in 0..12 {
+        writeln!(harness, "li t0, {}\nbne s{reg}, t0, failed", 100 + reg).unwrap();
+    }
+    harness.push_str(
+        "li a0, 0\nj exit\nfailed: li a0, 1\nexit: li a7, 93\necall\n.globl probe\nprobe: ret\n",
+    );
+    assert_eq!(
+        run_probe(
+            "extern void probe(void); int main(void) { probe(); return 0; }",
+            &harness
+        ),
+        0
+    );
+}
+
+// ABI: ABI.1/alignment
+#[test]
+fn stack_is_aligned_when_calling_with_a_live_temporary() {
+    let status = run_probe(
+        "extern int probe(void); int main(void) { return 1 + probe(); }",
+        ".text
+         .globl _start
+         _start:
+             call main
+             li a0, 255
+             li a7, 93
+             ecall
+         .globl probe
+         probe:
+             andi a0, sp, 15
+             li a7, 93
+             ecall\n",
+    );
+    assert_eq!(status, 0, "expected sp % 16 == 0 on entry to probe");
+}

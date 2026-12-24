@@ -2,6 +2,8 @@ title = "RV32 ABI and target limits"
 domain = "abi"
 
 [supported]
+"ABI.1/alignment" = "Keep sp 16-byte aligned when calling with a live expression temporary."
+"ABI.1/saved" = "Preserve s0–s11 across a Rivet function that calls an external helper."
 "ABI.1/returns" = "Pass short arguments and return a signed character."
 "ABI.1/calls" = "Use direct and register-indirect calls."
 "ABI.2/layout" = "Use RV32 integer sizes and object alignment."
@@ -16,7 +18,3 @@ domain = "abi"
 [unimplemented]
 "ABI.1/stack" = "Pass integer arguments beyond the eight argument registers."
 "ABI.1/aggregate" = "Pass structures by value and return aggregates."
-
-[unaudited]
-"ABI.1/saved" = "Preserve callee-saved registers across external calls."
-"ABI.1/alignment" = "Verify stack alignment at each call boundary."

@@ -55,6 +55,8 @@ struct GlobalSlot {
     ty: Type,
 }
 
+const STACK_ALIGNMENT: i32 = 16;
+
 impl FrameLayout {
     fn for_function(function: &TypedFunction, types: &TypeTable) -> Self {
         let mut builder = FrameLayoutBuilder::new(types);
@@ -150,9 +152,8 @@ impl<'a> FrameLayoutBuilder<'a> {
     }
 
     fn finish(self) -> FrameLayout {
-        // Round up to nearest 16 for stack alignment
         FrameLayout {
-            size: Self::align_to(self.local_bytes + 8, 16),
+            size: Self::align_to(self.local_bytes + 8, STACK_ALIGNMENT),
             locals: self.locals,
         }
     }
@@ -343,18 +344,13 @@ impl<'a> Codegen<'a> {
     }
 
     fn push_a0(&mut self) {
-        self.emit_line(format_args!("addi sp, sp, -4"));
+        self.emit_line(format_args!("addi sp, sp, -{STACK_ALIGNMENT}"));
         self.emit_line(format_args!("sw a0, 0(sp)"));
     }
 
-    fn pop_a0(&mut self) {
-        self.emit_line(format_args!("lw a0, 0(sp)"));
-        self.emit_line(format_args!("addi sp, sp, 4"));
-    }
-
-    fn pop_t0(&mut self) {
-        self.emit_line(format_args!("lw t0, 0(sp)"));
-        self.emit_line(format_args!("addi sp, sp, 4"));
+    fn pop_into(&mut self, reg: &str) {
+        self.emit_line(format_args!("lw {reg}, 0(sp)"));
+        self.emit_line(format_args!("addi sp, sp, {STACK_ALIGNMENT}"));
     }
 
     fn scale_reg(&mut self, scale: i32, reg: &str) {
@@ -425,8 +421,7 @@ impl<'a> Codegen<'a> {
         }
         // Pop off arguments in reverse order
         for arg_num in (0..args.len()).rev() {
-            self.emit_line(format_args!("lw a{arg_num}, 0(sp)"));
-            self.emit_line(format_args!("addi sp, sp, 4"));
+            self.pop_into(format!("a{arg_num}").as_str());
         }
     }
 
@@ -469,7 +464,7 @@ impl<'a> Codegen<'a> {
                     "a0",
                 );
 
-                self.pop_t0();
+                self.pop_into("t0");
                 self.emit_line(format_args!("add a0, t0, a0"));
             }
             TypedExprKind::StringLiteral { bytes, .. } => {
@@ -666,7 +661,7 @@ impl<'a> Codegen<'a> {
         self.emit_expr(left);
         self.push_a0();
         self.emit_expr(right);
-        self.pop_t0();
+        self.pop_into("t0");
 
         if let Type::Pointer(pointee_ty) = operand_ty
             && matches!(op, BinaryOp::Add | BinaryOp::Subtract)
@@ -691,7 +686,7 @@ impl<'a> Codegen<'a> {
         self.push_a0();
 
         self.emit_expr(value);
-        self.pop_t0();
+        self.pop_into("t0");
 
         if let Type::Pointer(pointee_ty) = operand_ty
             && matches!(op, BinaryOp::Add | BinaryOp::Subtract)
@@ -700,7 +695,7 @@ impl<'a> Codegen<'a> {
         } else {
             self.emit_binary_op(op, operand_ty);
         }
-        self.pop_t0();
+        self.pop_into("t0");
         self.emit_convert_to_type(&target.ty);
         self.emit_store_to_addr(&target.ty);
     }
@@ -725,7 +720,7 @@ impl<'a> Codegen<'a> {
         self.emit_store_to_addr(&expr.ty);
 
         if postfix {
-            self.pop_a0();
+            self.pop_into("a0");
         }
     }
 
@@ -786,7 +781,7 @@ impl<'a> Codegen<'a> {
 
                     self.emit_call_args(args);
 
-                    self.pop_t0();
+                    self.pop_into("t0");
                     self.emit_line(format_args!("jalr ra, 0(t0)"));
                 }
             }
@@ -796,7 +791,7 @@ impl<'a> Codegen<'a> {
 
                 self.emit_expr(value);
 
-                self.pop_t0();
+                self.pop_into("t0");
                 self.emit_store_to_addr(&target.ty);
             }
             TypedExprKind::CompoundAssign {
@@ -1010,7 +1005,7 @@ impl<'a> Codegen<'a> {
         let end_label = self.new_label("switch_end");
         self.emit_expr(cond);
         self.push_a0();
-        self.pop_t0();
+        self.pop_into("t0");
 
         for case in &plan.cases {
             self.emit_line(format_args!("li t1, {}", case.0));

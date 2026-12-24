@@ -428,7 +428,7 @@ fn generates_function_call_with_arguments() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    li a0, 1\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 2\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lw a1, 0(sp)\n    addi sp, sp, 4\n    lw a0, 0(sp)\n    addi sp, sp, 4\n    call add\n"
+        "    li a0, 1\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 2\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lw a1, 0(sp)\n    addi sp, sp, 16\n    lw a0, 0(sp)\n    addi sp, sp, 16\n    call add\n"
     ));
 }
 
@@ -484,7 +484,7 @@ fn generates_function_call_with_expression_arguments() {
 
     let asm = generate_raw_with_codegen(&program);
 
-    assert!(asm.contains("    lw a1, 0(sp)\n    addi sp, sp, 4\n    lw a0, 0(sp)\n"));
+    assert!(asm.contains("    lw a1, 0(sp)\n    addi sp, sp, 16\n    lw a0, 0(sp)\n"));
     assert!(asm.contains("    call add\n"));
 }
 
@@ -753,7 +753,7 @@ fn generates_local_variable_without_initializer() {
 
     assert_eq!(
         asm,
-        ".globl main\nmain:\n    addi sp, sp, -16\n    sw ra, 12(sp)\n    sw s0, 8(sp)\n    addi s0, sp, 16\n    addi a0, s0, -12\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n    addi a0, s0, -12\n    lw a0, 0(a0)\n    lw ra, 12(sp)\n    lw s0, 8(sp)\n    addi sp, sp, 16\n    ret\n"
+        ".globl main\nmain:\n    addi sp, sp, -16\n    sw ra, 12(sp)\n    sw s0, 8(sp)\n    addi s0, sp, 16\n    addi a0, s0, -12\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n    addi a0, s0, -12\n    lw a0, 0(a0)\n    lw ra, 12(sp)\n    lw s0, 8(sp)\n    addi sp, sp, 16\n    ret\n"
     );
 }
 
@@ -896,8 +896,10 @@ fn generates_store_to_int_global() {
 
     let asm = generate_raw_with_codegen(&program);
 
-    assert!(asm.contains("    la a0, g\n    addi sp, sp, -4\n    sw a0, 0(sp)\n"));
-    assert!(asm.contains("    li a0, 9\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"));
+    assert!(asm.contains("    la a0, g\n    addi sp, sp, -16\n    sw a0, 0(sp)\n"));
+    assert!(
+        asm.contains("    li a0, 9\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n")
+    );
     assert_eq!(asm.matches("    la a0, g\n").count(), 2);
 }
 
@@ -1255,7 +1257,7 @@ fn narrows_char_assignment_through_address() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -9\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sb a0, 0(t0)\n"
+        "    addi a0, s0, -9\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sb a0, 0(t0)\n"
     ));
 }
 
@@ -1302,7 +1304,7 @@ fn generates_compound_assignment() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n"
     ));
 }
 
@@ -1345,7 +1347,7 @@ fn generates_compound_assignment_expression_result() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n    j main_end\n"
+        "    addi a0, s0, -12\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n    j main_end\n"
     ));
 }
 
@@ -1392,7 +1394,7 @@ fn narrows_char_compound_assignment() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -9\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lbu a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 10\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    andi a0, a0, 255\n    sb a0, 0(t0)\n"
+        "    addi a0, s0, -9\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lbu a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 10\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    andi a0, a0, 255\n    sb a0, 0(t0)\n"
     ));
 }
 
@@ -1545,7 +1547,7 @@ fn generates_chained_assignment_expression_right_associative() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"
+        "    li a0, 4\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n"
     ));
 }
 
@@ -2522,7 +2524,7 @@ fn stores_through_int_pointer_dereference() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n"
     ));
 }
 
@@ -2571,7 +2573,7 @@ fn stores_through_char_pointer_dereference_with_byte_store() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sb a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 300\n    andi a0, a0, 255\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sb a0, 0(t0)\n"
     ));
 }
 
@@ -2622,7 +2624,7 @@ fn generates_compound_assignment_through_pointer_dereference() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 3\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n"
     ));
 }
 
@@ -2657,7 +2659,7 @@ fn generates_postfix_increment_through_pointer_dereference() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    mv t0, a0\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    addi a0, a0, 1\n    sw a0, 0(t0)\n    lw a0, 0(sp)\n    addi sp, sp, 4\n"
+        "    addi a0, s0, -12\n    lw a0, 0(a0)\n    mv t0, a0\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    addi a0, a0, 1\n    sw a0, 0(t0)\n    lw a0, 0(sp)\n    addi sp, sp, 16\n"
     ));
 }
 
@@ -2698,7 +2700,7 @@ fn scales_int_pointer_compound_assignment_by_pointee_size() {
     let asm = generate_raw_with_codegen(&program);
 
     assert!(asm.contains(
-        "    addi a0, s0, -12\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -4\n    sw a0, 0(sp)\n    li a0, 2\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    slli a0, a0, 2\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 4\n    sw a0, 0(t0)\n"
+        "    addi a0, s0, -12\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    lw a0, 0(a0)\n    addi sp, sp, -16\n    sw a0, 0(sp)\n    li a0, 2\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    slli a0, a0, 2\n    add a0, t0, a0\n    lw t0, 0(sp)\n    addi sp, sp, 16\n    sw a0, 0(t0)\n"
     ));
 }
 
