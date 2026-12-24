@@ -5579,6 +5579,7 @@ fn rejects_duplicate_enum_constant_in_same_scope() {
     assert_eq!(err.message, "duplicate ordinary identifier 'A'");
 }
 
+// C23: 6.5.16p6/promotion
 #[test]
 fn conditional_applies_integer_promotions_and_usual_conversions() {
     for (operands, expected) in [
@@ -5594,6 +5595,7 @@ fn conditional_applies_integer_promotions_and_usual_conversions() {
     }
 }
 
+// C23: 6.5.16p7/pointers
 #[test]
 fn conditional_resolves_pointer_types_in_either_order() {
     for (operands, pointee) in [
@@ -5611,6 +5613,7 @@ fn conditional_resolves_pointer_types_in_either_order() {
     }
 }
 
+// C23: 6.5.16p2/struct
 #[test]
 fn conditional_rejects_non_scalar_condition_at_its_span() {
     let source = "int main() { struct S { int x; } s; return s ? 1 : 2; }";
@@ -5620,6 +5623,7 @@ fn conditional_rejects_non_scalar_condition_at_its_span() {
     assert!(err.message.contains("scalar"), "{}", err.message);
 }
 
+// C23: 6.5.16p3/operands
 #[test]
 fn conditional_rejects_incompatible_operands_at_question_mark() {
     for operands in ["p : 42", "42 : p", "p : c"] {
@@ -5661,6 +5665,7 @@ fn comma_preserves_the_right_operands_narrow_type() {
     assert_eq!(expr.ty, Type::UnsignedShort);
 }
 
+// C23: 6.5.16p5/enum
 #[test]
 fn conditional_constant_in_enum_evaluates_only_selected_branches() {
     let program = check_source(
@@ -5955,6 +5960,7 @@ fn signed_left_shift_rejects_negative_left_operand() {
     assert_folded_integer("-1 << 1", Err(ConstEvalErrorKind::InvalidShift));
 }
 
+// C23: 6.5.16p6/conversion
 #[test]
 fn conditional_constant_converts_selected_operand_to_common_type() {
     for source in ["1 ? -1 : 0U", "0 ? 0U : -1"] {

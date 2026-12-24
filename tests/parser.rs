@@ -734,6 +734,7 @@ fn parses_conditional_expression_and_preserves_question_span() {
     assert_eq!(span.end, question + 1);
 }
 
+// C23: 6.5.16p1/nesting
 #[test]
 fn conditional_is_right_associative_and_binds_tighter_than_assignment() {
     let expr = only_return_expr("int main() { return result = a ? 1 : b ? 2 : 3; }");
@@ -755,6 +756,7 @@ fn assignment_after_false_operand_is_outside_conditional() {
     assert!(matches!(target.as_ref(), Expr::Conditional { .. }));
 }
 
+// C23: 6.5.16p1/colon
 #[test]
 fn conditional_requires_colon() {
     let source = "int main() { return flag ? 1; }";

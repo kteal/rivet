@@ -1,6 +1,7 @@
 # rivet
 
 [![CI](https://github.com/kteal/rivet/actions/workflows/ci.yml/badge.svg)](https://github.com/kteal/rivet/actions/workflows/ci.yml)
+[![C23 tracked claims supported](https://img.shields.io/endpoint?url=https%3A%2F%2Fkteal.github.io%2Frivet%2Fc23-claims.json)](docs/CONFORMANCE.md)
 ![Nix Flake](https://img.shields.io/badge/Nix-Flake-5277C3?logo=nixos)
 ![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)
 
@@ -88,6 +89,11 @@ cargo nextest run --locked --all-targets --all-features
 
 Use `cargo fmt` to format Rust files or `nix fmt` to format the repository.
 [CI](.github/workflows/ci.yml) also runs `nix build` and `nix flake check`.
+
+### C23 conformance
+
+The badge shows the share of [tracked C23 claims](docs/CONFORMANCE.md)
+whose tests all pass. CI updates it after successful pushes to `main`.
 
 ## Status
 

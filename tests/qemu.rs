@@ -2050,6 +2050,7 @@ fn qemu_parenthesized_comma_returns_a_pointer_in_one_argument() {
     );
 }
 
+// C23: 6.5.16p2/integer, 6.5.16p5/selection
 #[test]
 fn qemu_conditional_evaluates_condition_once_and_only_selected_branch() {
     run_qemu_case(
@@ -2066,6 +2067,21 @@ fn qemu_conditional_evaluates_condition_once_and_only_selected_branch() {
     );
 }
 
+// C23: 6.5.16p5/sequencing
+#[test]
+fn qemu_conditional_branches_see_condition_side_effects() {
+    run_qemu_case(
+        "conditional-sequencing",
+        "int main(void) {
+            int n = 0;
+            int a = n++ ? 0 : n;
+            int b = n++ ? n : 0;
+            return a * 10 + b;
+        }",
+        12,
+    );
+}
+
 #[test]
 fn qemu_conditional_nested_results_feed_arithmetic() {
     run_qemu_case(
@@ -2078,6 +2094,7 @@ fn qemu_conditional_nested_results_feed_arithmetic() {
     );
 }
 
+// C23: 6.5.16p2/pointer, 6.5.16p7/pointers
 #[test]
 fn qemu_conditional_selects_pointer_before_dereference() {
     run_qemu_case(
@@ -2109,6 +2126,7 @@ fn qemu_negative_enumerator_initializes_global_array_element() {
     );
 }
 
+// C23: 6.5.16p6/struct
 #[test]
 #[ignore = "enable when struct-valued conditional expressions are supported"]
 fn qemu_reads_member_of_conditional_struct() {
@@ -2126,6 +2144,7 @@ fn qemu_reads_member_of_conditional_struct() {
     );
 }
 
+// C23: 6.5.16p5/global
 #[test]
 fn qemu_global_conditional_skips_invalid_unselected_branch() {
     run_qemu_case(

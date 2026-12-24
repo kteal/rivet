@@ -62,6 +62,7 @@
             clippy
             rust-analyzer
             cargo-nextest
+            python3
 
             qemu
             riscv32Pkgs.stdenv.cc
