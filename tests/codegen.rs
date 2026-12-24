@@ -1,6 +1,6 @@
 mod common;
 
-use common::{call_expr, param, param_with_span, program_with_functions, return_stmt, span};
+use common::{call_expr, decl, param, param_with_span, program_with_functions, return_stmt, span};
 use rivet::ast::ParsedType;
 use rivet::ast::{
     BinaryOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
@@ -166,17 +166,16 @@ fn resets_local_offsets_between_functions() {
             name: "first".to_string(),
             params: vec![],
             body: vec![
-                Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "x".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                decl(
+                    ParsedType::Int,
+                    "x",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 1,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]),
+                ),
                 return_stmt(Expr::Variable {
                     name: "x".to_string(),
                     span: span(),
@@ -190,17 +189,16 @@ fn resets_local_offsets_between_functions() {
             name: "main".to_string(),
             params: vec![],
             body: vec![
-                Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "x".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                decl(
+                    ParsedType::Int,
+                    "x",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 2,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]),
+                ),
                 return_stmt(Expr::Variable {
                     name: "x".to_string(),
                     span: span(),
@@ -239,39 +237,36 @@ fn computes_frame_layout_per_function() {
             name: "main".to_string(),
             params: vec![],
             body: vec![
-                Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "a".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                decl(
+                    ParsedType::Int,
+                    "a",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 1,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]),
-                Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "b".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                ),
+                decl(
+                    ParsedType::Int,
+                    "b",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 2,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]),
-                Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "c".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                ),
+                decl(
+                    ParsedType::Int,
+                    "c",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 3,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]),
+                ),
                 return_stmt(Expr::Variable {
                     name: "c".to_string(),
                     span: span(),
@@ -688,17 +683,16 @@ fn generates_single_local_variable() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 5,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             return_stmt(Expr::Variable {
                 name: "x".to_string(),
                 span: span(),
@@ -723,12 +717,7 @@ fn generates_local_variable_without_initializer() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Int, "x", None),
             Statement::ExprStatement(Expr::Assign {
                 op_span: span(),
                 target: Box::new(Expr::Variable {
@@ -1003,26 +992,24 @@ fn array_local_reserves_full_frame_slot_and_aligns_next_local() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Array {
+            decl(
+                ParsedType::Array {
                     element: Box::new(ParsedType::Char),
                     len: Some(Box::new(int_literal(3))),
                 },
-                name_span: span(),
-                name: "buf".to_string(),
-                init: None,
-            }]),
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+                "buf",
+                None,
+            ),
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 7,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             return_stmt(Expr::Variable {
                 name: "x".to_string(),
                 span: span(),
@@ -1046,14 +1033,13 @@ fn generates_array_initializer_element_stores() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Array {
+            decl(
+                ParsedType::Array {
                     element: Box::new(ParsedType::Char),
                     len: Some(Box::new(int_literal(3))),
                 },
-                name_span: span(),
-                name: "buf".to_string(),
-                init: Some(Initializer::List(vec![
+                "buf",
+                Some(Initializer::List(vec![
                     Expr::IntLiteral {
                         value: 1,
                         suffix: IntLiteralSuffix::None,
@@ -1073,15 +1059,14 @@ fn generates_array_initializer_element_stores() {
                         span: span(),
                     },
                 ])),
-            }]),
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Array {
+            ),
+            decl(
+                ParsedType::Array {
                     element: Box::new(ParsedType::Int),
                     len: Some(Box::new(int_literal(2))),
                 },
-                name_span: span(),
-                name: "nums".to_string(),
-                init: Some(Initializer::List(vec![
+                "nums",
+                Some(Initializer::List(vec![
                     Expr::IntLiteral {
                         value: 4,
                         suffix: IntLiteralSuffix::None,
@@ -1095,7 +1080,7 @@ fn generates_array_initializer_element_stores() {
                         span: span(),
                     },
                 ])),
-            }]),
+            ),
             return_stmt(Expr::IntLiteral {
                 value: 0,
                 suffix: IntLiteralSuffix::None,
@@ -1123,24 +1108,22 @@ fn generates_zero_stores_for_empty_array_initializer_list() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Array {
+            decl(
+                ParsedType::Array {
                     element: Box::new(ParsedType::Char),
                     len: Some(Box::new(int_literal(2))),
                 },
-                name_span: span(),
-                name: "buf".to_string(),
-                init: Some(Initializer::List(vec![])),
-            }]),
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Array {
+                "buf",
+                Some(Initializer::List(vec![])),
+            ),
+            decl(
+                ParsedType::Array {
                     element: Box::new(ParsedType::Int),
                     len: Some(Box::new(int_literal(2))),
                 },
-                name_span: span(),
-                name: "nums".to_string(),
-                init: Some(Initializer::List(vec![])),
-            }]),
+                "nums",
+                Some(Initializer::List(vec![])),
+            ),
             return_stmt(Expr::IntLiteral {
                 value: 0,
                 suffix: IntLiteralSuffix::None,
@@ -1167,17 +1150,16 @@ fn narrows_char_local_initializer() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Char,
-                name_span: span(),
-                name: "c".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Char,
+                "c",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 300,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             return_stmt(Expr::Variable {
                 name: "c".to_string(),
                 span: span(),
@@ -1199,17 +1181,16 @@ fn loads_char_local_with_unsigned_byte_load() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Char,
-                name_span: span(),
-                name: "c".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Char,
+                "c",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 255,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             return_stmt(Expr::Variable {
                 name: "c".to_string(),
                 span: span(),
@@ -1231,12 +1212,7 @@ fn narrows_char_assignment_through_address() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Char,
-                name_span: span(),
-                name: "c".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Char, "c", None),
             Statement::ExprStatement(Expr::Assign {
                 op_span: span(),
                 target: Box::new(Expr::Variable {
@@ -1273,17 +1249,16 @@ fn generates_compound_assignment() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 3,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::ExprStatement(Expr::CompoundAssign {
                 target: Box::new(Expr::Variable {
                     name: "x".to_string(),
@@ -1321,17 +1296,16 @@ fn generates_compound_assignment_expression_result() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 3,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             return_stmt(Expr::CompoundAssign {
                 target: Box::new(Expr::Variable {
                     name: "x".to_string(),
@@ -1365,17 +1339,16 @@ fn narrows_char_compound_assignment() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Char,
-                name_span: span(),
-                name: "c".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Char,
+                "c",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 250,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::ExprStatement(Expr::CompoundAssign {
                 target: Box::new(Expr::Variable {
                     name: "c".to_string(),
@@ -1472,17 +1445,16 @@ fn narrows_char_increment_store() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Char,
-                name_span: span(),
-                name: "c".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Char,
+                "c",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 255,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::ExprStatement(Expr::PrefixInc {
                 expr: Box::new(Expr::Variable {
                     name: "c".to_string(),
@@ -1513,18 +1485,8 @@ fn generates_chained_assignment_expression_right_associative() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: None,
-            }]),
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "y".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Int, "x", None),
+            decl(ParsedType::Int, "y", None),
             Statement::ExprStatement(Expr::Assign {
                 op_span: span(),
                 target: Box::new(Expr::Variable {
@@ -1656,17 +1618,16 @@ fn generates_while_loop() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 3,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::While {
                 cond: Expr::Variable {
                     name: "x".to_string(),
@@ -1789,17 +1750,16 @@ fn generates_do_while_loop_with_body_before_condition() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 1,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::DoWhile {
                 body: Box::new(Statement::Block(vec![Statement::ExprStatement(
                     Expr::Assign {
@@ -1892,39 +1852,36 @@ fn counts_locals_inside_do_while_body_for_frame_size() {
         body: vec![
             Statement::DoWhile {
                 body: Box::new(Statement::Block(vec![
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "a".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    decl(
+                        ParsedType::Int,
+                        "a",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 1,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "b".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "b",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 2,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "c".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "c",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 3,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
+                    ),
                 ])),
                 cond: Expr::IntLiteral {
                     value: 0,
@@ -1996,17 +1953,16 @@ fn generates_for_loop_with_init_condition_and_post() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "i".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "i",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 0,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::For {
                 init: Some(Box::new(Statement::ExprStatement(Expr::Assign {
                     op_span: span(),
@@ -2115,17 +2071,16 @@ fn generates_continue_in_for_loop_to_post_clause() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "i".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "i",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 0,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::For {
                 init: None,
                 cond: Some(Expr::Binary {
@@ -2188,17 +2143,16 @@ fn counts_locals_inside_for_init_and_body_for_frame_size() {
         params: vec![],
         body: vec![
             Statement::For {
-                init: Some(Box::new(Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "i".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                init: Some(Box::new(decl(
+                    ParsedType::Int,
+                    "i",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 0,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]))),
+                ))),
                 cond: Some(Expr::Binary {
                     op: BinaryOp::Less,
                     op_span: span(),
@@ -2215,39 +2169,36 @@ fn counts_locals_inside_for_init_and_body_for_frame_size() {
                 }),
                 post: None,
                 body: Box::new(Statement::Block(vec![
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "a".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    decl(
+                        ParsedType::Int,
+                        "a",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 1,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "b".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "b",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 2,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "c".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "c",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 3,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
+                    ),
                     Statement::Break { span: span() },
                 ])),
             },
@@ -2274,29 +2225,27 @@ fn for_init_scope_can_shadow_outer_local_without_replacing_it() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "i".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "i",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 5,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::For {
-                init: Some(Box::new(Statement::Decl(vec![rivet::ast::LocalDecl {
-                    ty: ParsedType::Int,
-                    name_span: span(),
-                    name: "i".to_string(),
-                    init: Some(Initializer::Expr(Expr::IntLiteral {
+                init: Some(Box::new(decl(
+                    ParsedType::Int,
+                    "i",
+                    Some(Initializer::Expr(Expr::IntLiteral {
                         value: 0,
                         suffix: IntLiteralSuffix::None,
                         base: IntLiteralBase::Decimal,
                         span: span(),
                     })),
-                }]))),
+                ))),
                 cond: Some(Expr::Binary {
                     op: BinaryOp::Less,
                     op_span: span(),
@@ -2359,56 +2308,52 @@ fn counts_locals_inside_while_body_for_frame_size() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Int,
-                name_span: span(),
-                name: "x".to_string(),
-                init: Some(Initializer::Expr(Expr::IntLiteral {
+            decl(
+                ParsedType::Int,
+                "x",
+                Some(Initializer::Expr(Expr::IntLiteral {
                     value: 1,
                     suffix: IntLiteralSuffix::None,
                     base: IntLiteralBase::Decimal,
                     span: span(),
                 })),
-            }]),
+            ),
             Statement::While {
                 cond: Expr::Variable {
                     name: "x".to_string(),
                     span: span(),
                 },
                 body: Box::new(Statement::Block(vec![
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "a".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    decl(
+                        ParsedType::Int,
+                        "a",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 1,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "b".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "b",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 2,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
-                    Statement::Decl(vec![rivet::ast::LocalDecl {
-                        ty: ParsedType::Int,
-                        name_span: span(),
-                        name: "c".to_string(),
-                        init: Some(Initializer::Expr(Expr::IntLiteral {
+                    ),
+                    decl(
+                        ParsedType::Int,
+                        "c",
+                        Some(Initializer::Expr(Expr::IntLiteral {
                             value: 3,
                             suffix: IntLiteralSuffix::None,
                             base: IntLiteralBase::Decimal,
                             span: span(),
                         })),
-                    }]),
+                    ),
                     return_stmt(Expr::Binary {
                         op: BinaryOp::Add,
                         op_span: span(),
@@ -2698,12 +2643,7 @@ fn scales_int_pointer_compound_assignment_by_pointee_size() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Pointer(Box::new(ParsedType::Int)),
-                name_span: span(),
-                name: "p".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Pointer(Box::new(ParsedType::Int)), "p", None),
             Statement::ExprStatement(Expr::CompoundAssign {
                 target: Box::new(Expr::Variable {
                     name: "p".to_string(),
@@ -2743,12 +2683,7 @@ fn scales_int_pointer_increment_by_pointee_size() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Pointer(Box::new(ParsedType::Int)),
-                name_span: span(),
-                name: "p".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Pointer(Box::new(ParsedType::Int)), "p", None),
             Statement::ExprStatement(Expr::PrefixInc {
                 expr: Box::new(Expr::Variable {
                     name: "p".to_string(),
@@ -2781,12 +2716,7 @@ fn leaves_char_pointer_increment_unscaled() {
         name: "main".to_string(),
         params: vec![],
         body: vec![
-            Statement::Decl(vec![rivet::ast::LocalDecl {
-                ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
-                name_span: span(),
-                name: "p".to_string(),
-                init: None,
-            }]),
+            decl(ParsedType::Pointer(Box::new(ParsedType::Char)), "p", None),
             Statement::ExprStatement(Expr::PrefixInc {
                 expr: Box::new(Expr::Variable {
                     name: "p".to_string(),

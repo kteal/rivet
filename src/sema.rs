@@ -2,9 +2,9 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
-    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
-    IntLiteralSuffix, Linkage, MemberAccessKind, ParamDecl, ParsedStructField, ParsedType, Program,
-    Statement, UnaryOp,
+    BinaryOp, DeclarationGroup, Declarator, DeclaratorKind, Enumerator, Expr, ExternalDecl,
+    FunctionDef, GlobalDecl, Initializer, IntLiteralBase, IntLiteralSuffix, Linkage,
+    MemberAccessKind, ParamDecl, ParsedType, Program, Statement, UnaryOp,
 };
 use crate::source::Span;
 use crate::types::{
@@ -459,26 +459,29 @@ impl Checker {
 
     fn resolve_struct_fields(
         &mut self,
-        fields: &[ParsedStructField],
+        groups: &[DeclarationGroup],
     ) -> Result<Vec<StructField>, SemanticError> {
-        fields
-            .iter()
-            .map(|f| {
-                let ty = self.resolve_type(&f.ty, f.span)?;
-                self.validate_object_type(&ty, f.span)?;
-                Ok(StructField {
-                    name: f.name.clone(),
+        let mut fields = vec![];
+        for decl_group in groups {
+            let base_ty = self.resolve_type(&decl_group.base_ty, decl_group.spec_span)?;
+            for decl in &decl_group.declarators {
+                let (name, span) = decl.declarator.name();
+                let ty = self.apply_declarator(base_ty.clone(), &decl.declarator, span)?;
+                self.validate_object_type(&ty, span)?;
+                fields.push(StructField {
+                    name: name.to_string(),
                     ty,
-                    span: f.span,
-                })
-            })
-            .collect()
+                    span,
+                });
+            }
+        }
+        Ok(fields)
     }
 
     fn resolve_struct(
         &mut self,
         name: Option<&str>,
-        fields: Option<&[ParsedStructField]>,
+        fields: Option<&[DeclarationGroup]>,
         span: Span,
     ) -> Result<Type, SemanticError> {
         match (name, fields) {
@@ -576,6 +579,68 @@ impl Checker {
         Ok(resolved)
     }
 
+    fn resolve_array_type(
+        &mut self,
+        element_ty: Type,
+        len: Option<&Expr>,
+        span: Span,
+    ) -> Result<Type, SemanticError> {
+        if matches!(element_ty, Type::Function(_)) {
+            return Err(SemanticError {
+                message: "array element cannot have function type".to_string(),
+                span,
+            });
+        }
+        match len {
+            None => Ok(Type::IncompleteArray {
+                element: Box::new(element_ty),
+            }),
+            Some(expr) => {
+                let array_len = self.eval_integer_constant_expr(expr)?;
+
+                if array_len < 1 {
+                    return Err(SemanticError {
+                        message: format!("array length must be greater than 0, got '{array_len}'"),
+                        span: expr.diagnostic_span(),
+                    });
+                }
+                Ok(Type::Array {
+                    element: Box::new(element_ty),
+                    len: usize::try_from(array_len).expect("checked i64 for negative values"),
+                })
+            }
+        }
+    }
+
+    fn resolve_function_type(
+        &mut self,
+        return_type: Type,
+        params: &[ParamDecl],
+        span: Span,
+    ) -> Result<FunctionType, SemanticError> {
+        if matches!(
+            return_type,
+            Type::Array { .. } | Type::IncompleteArray { .. }
+        ) {
+            return Err(SemanticError {
+                message: "function cannot return an array".to_string(),
+                span,
+            });
+        }
+        if matches!(return_type, Type::Function(_)) {
+            return Err(SemanticError {
+                message: "function cannot return a function".to_string(),
+                span,
+            });
+        }
+        let resolved_params = self.resolve_params(params)?;
+
+        Ok(FunctionType {
+            return_type: Box::new(return_type),
+            params: resolved_params,
+        })
+    }
+
     fn resolve_type(&mut self, ty: &ParsedType, span: Span) -> Result<Type, SemanticError> {
         match ty {
             ParsedType::Bool => Ok(Type::Bool),
@@ -594,41 +659,15 @@ impl Checker {
             }
             ParsedType::Array { element, len } => {
                 let element_ty = self.resolve_type(element, span)?;
-
-                match len {
-                    None => Ok(Type::IncompleteArray {
-                        element: Box::new(element_ty),
-                    }),
-                    Some(expr) => {
-                        let array_len = self.eval_integer_constant_expr(expr)?;
-
-                        if array_len < 1 {
-                            return Err(SemanticError {
-                                message: format!(
-                                    "array length must be greater than 0, got '{array_len}'"
-                                ),
-                                span: expr.diagnostic_span(),
-                            });
-                        }
-                        Ok(Type::Array {
-                            element: Box::new(element_ty),
-                            len: usize::try_from(array_len)
-                                .expect("checked i64 for negative values"),
-                        })
-                    }
-                }
+                self.resolve_array_type(element_ty, len.as_deref(), span)
             }
             ParsedType::Function {
                 return_type,
                 params,
             } => {
                 let resolved_return_type = self.resolve_type(return_type, span)?;
-                let resolved_params = self.resolve_params(params)?;
-
-                Ok(Type::Function(Box::new(FunctionType {
-                    return_type: Box::new(resolved_return_type),
-                    params: resolved_params,
-                })))
+                let ty = self.resolve_function_type(resolved_return_type, params, span)?;
+                Ok(Type::Function(Box::new(ty)))
             }
             ParsedType::Enum { name, enumerators } => {
                 self.resolve_enum(name.as_deref(), enumerators.as_deref(), span)
@@ -650,7 +689,11 @@ impl Checker {
         has_body: bool,
     ) -> Result<(), SemanticError> {
         let return_type = self.resolve_type(return_type, name_span)?;
-        let param_types = self.resolve_params(params)?;
+        let FunctionType {
+            return_type,
+            params: param_types,
+        } = self.resolve_function_type(return_type, params, name_span)?;
+        let return_type = *return_type;
         match self.global_symbols.get_mut(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
                 return Err(SemanticError {
@@ -1134,6 +1177,40 @@ impl Checker {
         }
 
         Ok(typed)
+    }
+
+    fn check_typedef_group(&mut self, group: &DeclarationGroup) -> Result<(), SemanticError> {
+        let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
+
+        for decl in &group.declarators {
+            let (name, span) = decl.declarator.name();
+            let ty = self.apply_declarator(base_ty.clone(), &decl.declarator, span)?;
+            self.declare_typedef(name, ty, span)?;
+        }
+        Ok(())
+    }
+
+    fn apply_declarator(
+        &mut self,
+        base_ty: Type,
+        declarator: &Declarator,
+        span: Span,
+    ) -> Result<Type, SemanticError> {
+        match &declarator.kind {
+            DeclaratorKind::Name { .. } => Ok(base_ty),
+            DeclaratorKind::Pointer(inner) => {
+                self.apply_declarator(Type::Pointer(Box::new(base_ty)), inner, span)
+            }
+            DeclaratorKind::Grouped(inner) => self.apply_declarator(base_ty, inner, span),
+            DeclaratorKind::Array { inner, len } => {
+                let array_ty = self.resolve_array_type(base_ty, len.as_deref(), span)?;
+                self.apply_declarator(array_ty, inner, span)
+            }
+            DeclaratorKind::Function { inner, params } => {
+                let function_type = self.resolve_function_type(base_ty, params, span)?;
+                self.apply_declarator(Type::Function(Box::new(function_type)), inner, span)
+            }
+        }
     }
 
     fn check_int_literal_expr(
@@ -2133,6 +2210,44 @@ impl Checker {
         })
     }
 
+    fn check_local_decl_group(
+        &mut self,
+        group: &DeclarationGroup,
+    ) -> Result<Vec<TypedLocalDecl>, SemanticError> {
+        let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
+        let mut typed_declarations = vec![];
+        for init_decl in &group.declarators {
+            let (name, span) = init_decl.declarator.name();
+            let ty = self.apply_declarator(base_ty.clone(), &init_decl.declarator, span)?;
+            if matches!(ty, Type::Function(_)) {
+                return Err(SemanticError {
+                    message: "function declarations are not supported inside blocks".to_string(),
+                    span,
+                });
+            }
+            let ty = Self::complete_decl_type_from_initializer(
+                &ty,
+                init_decl.initializer.as_ref(),
+                span,
+            )?;
+            let symbol = self.declare_local(&ty, name, span)?;
+            let typed_initializer = if let Some(initializer) = &init_decl.initializer {
+                Some(self.check_initializer(&ty, span, initializer)?)
+            } else {
+                None
+            };
+            typed_declarations.push(TypedLocalDecl {
+                id: symbol.id,
+                ty,
+                name: name.to_string(),
+                name_span: span,
+                init: typed_initializer,
+            });
+        }
+
+        Ok(typed_declarations)
+    }
+
     #[allow(clippy::too_many_lines)]
     fn check_statement(&mut self, statement: &Statement) -> Result<TypedStatement, SemanticError> {
         match statement {
@@ -2184,40 +2299,8 @@ impl Checker {
                     Ok(TypedStatement::Return(None))
                 }
             }
-            Statement::Decl(declarations) => {
-                let mut typed_declarations = vec![];
-                for declaration in declarations {
-                    let completed_ty = self.resolve_type(&declaration.ty, declaration.name_span)?;
-                    let completed_ty = Self::complete_decl_type_from_initializer(
-                        &completed_ty,
-                        declaration.init.as_ref(),
-                        declaration.name_span,
-                    )?;
-                    let symbol = self.declare_local(
-                        &completed_ty,
-                        &declaration.name,
-                        declaration.name_span,
-                    )?;
-                    let typed_init = declaration
-                        .init
-                        .as_ref()
-                        .map(|initializer| {
-                            self.check_initializer(
-                                &completed_ty,
-                                declaration.name_span,
-                                initializer,
-                            )
-                        })
-                        .transpose()?;
-                    typed_declarations.push(TypedLocalDecl {
-                        id: symbol.id,
-                        ty: symbol.ty,
-                        name: declaration.name.clone(),
-                        name_span: declaration.name_span,
-                        init: typed_init,
-                    });
-                }
-
+            Statement::Decl(group) => {
+                let typed_declarations = self.check_local_decl_group(group)?;
                 Ok(TypedStatement::Decl(typed_declarations))
             }
             Statement::Block(body) => self.check_block(body),
@@ -2334,10 +2417,7 @@ impl Checker {
             Statement::Case { value, body, span } => self.check_case_statement(value, body, *span),
             Statement::Default { body, span } => self.check_default_statement(body, *span),
             Statement::Typedef(typedefs) => {
-                for typedef in typedefs {
-                    let ty = self.resolve_type(&typedef.ty, typedef.name_span)?;
-                    self.declare_typedef(&typedef.name, ty, typedef.name_span)?;
-                }
+                self.check_typedef_group(typedefs)?;
                 Ok(TypedStatement::Empty)
             }
         }
@@ -2493,9 +2573,8 @@ pub fn check(program: &Program) -> Result<TypedProgram, SemanticError> {
                     global.linkage,
                 )?;
             }
-            ExternalDecl::Typedef(typedef) => {
-                let ty = checker.resolve_type(&typedef.ty, typedef.name_span)?;
-                checker.declare_typedef(&typedef.name, ty, typedef.name_span)?;
+            ExternalDecl::Typedef(typedefs) => {
+                checker.check_typedef_group(typedefs)?;
             }
             ExternalDecl::TypeDecl { ty, span } => {
                 checker.resolve_type(ty, *span)?;

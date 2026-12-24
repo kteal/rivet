@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    BinaryOp, Enumerator, Expr, ExternalDecl, FunctionDecl, FunctionDef, GlobalDecl, Initializer,
-    IntLiteralBase, IntLiteralSuffix, Linkage, LocalDecl, MemberAccessKind, ParamDecl,
-    ParsedStructField, ParsedType, Program, Statement, Typedef, UnaryOp,
+    BinaryOp, DeclarationGroup, Declarator, DeclaratorKind, Enumerator, Expr, ExternalDecl,
+    FunctionDecl, FunctionDef, GlobalDecl, InitDeclarator, Initializer, IntLiteralBase,
+    IntLiteralSuffix, Linkage, MemberAccessKind, ParamDecl, ParsedType, Program, Statement,
+    UnaryOp,
 };
 use crate::lexer::{Token, TokenKind};
 use crate::source::Span;
@@ -183,49 +184,6 @@ impl TypeSpec {
             _ => unreachable!("non builtin types handled already"),
         }
     }
-}
-
-// One declarator inside a declaration, plus its optional initializer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct InitDeclarator {
-    declarator: Declarator,
-    initializer: Option<Initializer>,
-}
-
-// The part of a declaration that contains the name and pointer/array shape.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Declarator {
-    kind: DeclaratorKind,
-}
-
-impl Declarator {
-    fn name(&self) -> (&str, Span) {
-        match &self.kind {
-            DeclaratorKind::Name { name, name_span } => (name, *name_span),
-            DeclaratorKind::Pointer(inner)
-            | DeclaratorKind::Array { inner, .. }
-            | DeclaratorKind::Function { inner, .. }
-            | DeclaratorKind::Grouped(inner) => inner.name(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum DeclaratorKind {
-    Name {
-        name: String,
-        name_span: Span,
-    },
-    Pointer(Box<Declarator>),
-    Array {
-        inner: Box<Declarator>,
-        len: Option<Box<Expr>>,
-    },
-    Function {
-        inner: Box<Declarator>,
-        params: Vec<ParamDecl>,
-    },
-    Grouped(Box<Declarator>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -454,10 +412,8 @@ impl Parser {
         if spec.storage_class == Some(StorageClass::Typedef) {
             let declaration =
                 self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::Typedef)?;
-            return Ok(Self::parse_typedefs_from_declaration(declaration)?
-                .into_iter()
-                .map(ExternalDecl::Typedef)
-                .collect());
+            let group = Self::lower_declaration_group(declaration)?;
+            return Ok(vec![ExternalDecl::Typedef(group)]);
         }
 
         let linkage = match spec.storage_class {
@@ -560,45 +516,13 @@ impl Parser {
         }
     }
 
-    fn parse_typedefs_from_declaration(
-        declaration: Declaration,
-    ) -> Result<Vec<Typedef>, ParseError> {
-        let mut typedefs = vec![];
-        if declaration.spec.storage_class != Some(StorageClass::Typedef) {
-            return Err(ParseError {
-                message: "expected typedef declaration".to_string(),
-                span: declaration.spec_span,
-            });
-        }
+    fn lower_declaration_group(declaration: Declaration) -> Result<DeclarationGroup, ParseError> {
         let base_ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
-        for init_declarator in declaration.declarators {
-            if init_declarator.initializer.is_some() {
-                return Err(ParseError {
-                    message: "typedef declarator cannot have an initializer".to_string(),
-                    span: declaration.spec_span,
-                });
-            }
-            match Self::lower_declarator(&base_ty, &init_declarator.declarator)? {
-                LoweredDeclarator::Object {
-                    ty,
-                    name,
-                    name_span,
-                } => {
-                    typedefs.push(Typedef {
-                        name,
-                        name_span,
-                        ty,
-                    });
-                }
-                LoweredDeclarator::Function { name_span, .. } => {
-                    return Err(ParseError {
-                        message: "function typedefs are not supported".to_string(),
-                        span: name_span,
-                    });
-                }
-            }
-        }
-        Ok(typedefs)
+        Ok(DeclarationGroup {
+            base_ty,
+            spec_span: declaration.spec_span,
+            declarators: declaration.declarators,
+        })
     }
 
     // Declaration / Type parsing
@@ -643,54 +567,22 @@ impl Parser {
         self.parse_abstract_pointer_type(&base)
     }
 
-    fn parse_struct_field_decl(&mut self) -> Result<Vec<ParsedStructField>, ParseError> {
+    fn parse_struct_field_decl(&mut self) -> Result<DeclarationGroup, ParseError> {
         let (spec, spec_span) = self.parse_decl_spec()?;
-        let base_ty = Self::lower_decl_spec(&spec, spec_span)?;
         let declaration =
             self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::StructField)?;
-
-        let mut fields = vec![];
-
-        for init_decl in declaration.declarators {
-            let lowered = Self::lower_declarator(&base_ty, &init_decl.declarator)?;
-            match lowered {
-                LoweredDeclarator::Object {
-                    ty,
-                    name,
-                    name_span,
-                } => {
-                    if init_decl.initializer.is_some() {
-                        return Err(ParseError {
-                            message: "struct field cannot have initializer".to_string(),
-                            span: name_span,
-                        });
-                    }
-                    fields.push(ParsedStructField {
-                        name,
-                        ty,
-                        span: name_span,
-                    });
-                }
-                LoweredDeclarator::Function { name_span, .. } => {
-                    return Err(ParseError {
-                        message: "struct field cannot be function declarator".to_string(),
-                        span: name_span,
-                    });
-                }
-            }
-        }
-        Ok(fields)
+        Self::lower_declaration_group(declaration)
     }
 
-    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<ParsedStructField>, ParseError> {
+    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<DeclarationGroup>, ParseError> {
         let mut fields = vec![];
 
         while self.peek_kind() != &TokenKind::RBrace {
-            fields.extend(self.parse_struct_field_decl()?);
+            fields.push(self.parse_struct_field_decl()?);
         }
         let close = self.expect(&TokenKind::RBrace)?;
 
-        if fields.is_empty() {
+        if fields.iter().all(|g| g.declarators.is_empty()) {
             return Err(ParseError {
                 message: "struct must have at least one field".to_string(),
                 span: close.span,
@@ -1180,7 +1072,19 @@ impl Parser {
         }
 
         let initializer = if self.peek_kind() == &TokenKind::Equal {
-            self.expect(&TokenKind::Equal)?;
+            let token = self.expect(&TokenKind::Equal)?;
+            if decl_context == DeclarationContext::Typedef {
+                return Err(ParseError {
+                    message: "typedef declarator cannot have an initializer".to_string(),
+                    span: token.span,
+                });
+            }
+            if decl_context == DeclarationContext::StructField {
+                return Err(ParseError {
+                    message: "struct field cannot have initializer".to_string(),
+                    span: token.span,
+                });
+            }
             Some(self.parse_initializer()?)
         } else {
             None
@@ -1799,43 +1703,20 @@ impl Parser {
     fn parse_decl_statement(&mut self) -> Result<Statement, ParseError> {
         let declaration = self.parse_declaration()?;
 
-        if declaration.spec.storage_class == Some(StorageClass::Typedef) {
-            let typedefs = Self::parse_typedefs_from_declaration(declaration)?;
-            return Ok(Statement::Typedef(typedefs));
-        }
-
-        let base_ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
-        if declaration.spec.storage_class.is_some() {
-            return Err(ParseError {
+        match declaration.spec.storage_class {
+            Some(StorageClass::Typedef) => {
+                let group = Self::lower_declaration_group(declaration)?;
+                Ok(Statement::Typedef(group))
+            }
+            Some(_) => Err(ParseError {
                 message: "storage class is not supported in local declarations".to_string(),
                 span: declaration.spec_span,
-            });
-        }
-        let mut declarators = vec![];
-        for init_declarator in declaration.declarators {
-            match Self::lower_declarator(&base_ty, &init_declarator.declarator)? {
-                LoweredDeclarator::Object {
-                    ty,
-                    name,
-                    name_span,
-                } => {
-                    declarators.push(LocalDecl {
-                        ty,
-                        name,
-                        name_span,
-                        init: init_declarator.initializer,
-                    });
-                }
-                LoweredDeclarator::Function { name_span, .. } => {
-                    return Err(ParseError {
-                        message: "function declarations are not supported inside blocks"
-                            .to_string(),
-                        span: name_span,
-                    });
-                }
+            }),
+            None => {
+                let group = Self::lower_declaration_group(declaration)?;
+                Ok(Statement::Decl(group))
             }
         }
-        Ok(Statement::Decl(declarators))
     }
 
     fn parse_through_rbrace(&mut self, vec: &mut Vec<Statement>) -> Result<(), ParseError> {

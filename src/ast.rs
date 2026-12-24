@@ -10,16 +10,9 @@ pub struct Program {
 pub enum ExternalDecl {
     FunctionDecl(FunctionDecl),
     FunctionDef(FunctionDef),
-    Typedef(Typedef),
+    Typedef(DeclarationGroup),
     Global(GlobalDecl),
     TypeDecl { ty: ParsedType, span: Span },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Typedef {
-    pub name: String,
-    pub name_span: Span,
-    pub ty: ParsedType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,14 +58,6 @@ pub struct ParamDecl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LocalDecl {
-    pub ty: ParsedType,
-    pub name: String,
-    pub name_span: Span,
-    pub init: Option<Initializer>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Enumerator {
     pub name: String,
     pub name_span: Span,
@@ -81,7 +66,7 @@ pub struct Enumerator {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
-    Decl(Vec<LocalDecl>),
+    Decl(DeclarationGroup),
     Return {
         expr: Option<Expr>,
         span: Span,
@@ -128,7 +113,7 @@ pub enum Statement {
         body: Box<Self>,
         span: Span,
     },
-    Typedef(Vec<Typedef>),
+    Typedef(DeclarationGroup),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,13 +350,6 @@ impl IntLiteralBase {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParsedStructField {
-    pub name: String,
-    pub ty: ParsedType,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParsedType {
     Int,
     UnsignedInt,
@@ -399,10 +377,60 @@ pub enum ParsedType {
     },
     Struct {
         name: Option<String>,
-        fields: Option<Vec<ParsedStructField>>,
+        fields: Option<Vec<DeclarationGroup>>,
     },
     Enum {
         name: Option<String>,
         enumerators: Option<Vec<Enumerator>>,
     },
+}
+
+// One declarator inside a declaration, plus its optional initializer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitDeclarator {
+    pub declarator: Declarator,
+    pub initializer: Option<Initializer>,
+}
+
+// The part of a declaration that contains the name and pointer/array shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declarator {
+    pub kind: DeclaratorKind,
+}
+
+impl Declarator {
+    pub(crate) fn name(&self) -> (&str, Span) {
+        match &self.kind {
+            DeclaratorKind::Name { name, name_span } => (name, *name_span),
+            DeclaratorKind::Pointer(inner)
+            | DeclaratorKind::Array { inner, .. }
+            | DeclaratorKind::Function { inner, .. }
+            | DeclaratorKind::Grouped(inner) => inner.name(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaratorKind {
+    Name {
+        name: String,
+        name_span: Span,
+    },
+    Pointer(Box<Declarator>),
+    Array {
+        inner: Box<Declarator>,
+        len: Option<Box<Expr>>,
+    },
+    Function {
+        inner: Box<Declarator>,
+        params: Vec<ParamDecl>,
+    },
+    Grouped(Box<Declarator>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclarationGroup {
+    pub base_ty: ParsedType,
+    pub spec_span: Span,
+    pub declarators: Vec<InitDeclarator>,
 }

@@ -1,7 +1,8 @@
 #![allow(dead_code)]
 
 use rivet::ast::{
-    Expr, ExternalDecl, FunctionDef, Initializer, LocalDecl, ParamDecl, Program, Statement,
+    DeclarationGroup, Declarator, DeclaratorKind, Expr, ExternalDecl, FunctionDef, InitDeclarator,
+    Initializer, ParamDecl, Program, Statement,
 };
 use rivet::source::{DUMMY_FILE_ID, Span};
 
@@ -38,17 +39,20 @@ pub fn param_with_span(ty: ParsedType, name: &str, name_span: Span) -> ParamDecl
     }
 }
 
-pub fn local_decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> LocalDecl {
-    LocalDecl {
-        ty,
-        name: name.to_string(),
-        name_span: span(),
-        init,
-    }
-}
-
 pub fn decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> Statement {
-    Statement::Decl(vec![local_decl(ty, name, init)])
+    Statement::Decl(DeclarationGroup {
+        base_ty: ty,
+        spec_span: span(),
+        declarators: vec![InitDeclarator {
+            declarator: Declarator {
+                kind: DeclaratorKind::Name {
+                    name: name.to_owned(),
+                    name_span: span(),
+                },
+            },
+            initializer: init,
+        }],
+    })
 }
 
 pub const fn return_stmt(expr: Expr) -> Statement {

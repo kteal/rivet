@@ -2,10 +2,10 @@ mod common;
 
 use common::{first_function, functions};
 use rivet::ast::{
-    BinaryOp, Expr, ExternalDecl, Initializer, IntLiteralBase, IntLiteralSuffix, LocalDecl,
+    BinaryOp, DeclarationGroup, Expr, ExternalDecl, Initializer, IntLiteralBase, IntLiteralSuffix,
     MemberAccessKind, Statement, UnaryOp,
 };
-use rivet::ast::{ParamDecl, ParsedType};
+use rivet::ast::{Declarator, DeclaratorKind, ParamDecl, ParsedType};
 use rivet::lexer::lex;
 use rivet::parser::parse;
 use rivet::preprocess::preprocess;
@@ -71,12 +71,34 @@ fn return_expr(statement: &Statement) -> &Expr {
     expr
 }
 
-fn single_decl(statement: &Statement) -> &LocalDecl {
-    let Statement::Decl(decls) = statement else {
+fn single_decl(statement: &Statement) -> &DeclarationGroup {
+    let Statement::Decl(group) = statement else {
         panic!("expected declaration statement");
     };
-    assert_eq!(decls.len(), 1);
-    &decls[0]
+    assert_eq!(group.declarators.len(), 1);
+    group
+}
+
+fn array_inner<'a>(decl: &'a Declarator, bound: Option<&Expr>) -> &'a Declarator {
+    let DeclaratorKind::Array { inner, len } = &decl.kind else {
+        panic!("expected array declarator");
+    };
+    assert_eq!(len.as_deref(), bound);
+    inner
+}
+
+fn pointer_inner(decl: &Declarator) -> &Declarator {
+    let DeclaratorKind::Pointer(inner) = &decl.kind else {
+        panic!("expected pointer");
+    };
+    inner
+}
+
+fn grouped_inner(decl: &Declarator) -> &Declarator {
+    let DeclaratorKind::Grouped(inner) = &decl.kind else {
+        panic!("expected grouped declarator");
+    };
+    inner
 }
 
 #[test]
@@ -498,14 +520,11 @@ fn parses_char_literals_as_int_literals() {
     let body = main_body("int main() { char c = '\\n'; return 'A'; }");
     let decl = single_decl(&body[0]);
 
+    assert_eq!(decl.base_ty, ParsedType::Char);
+    assert_name(&decl.declarators[0].declarator, "c");
     assert!(matches!(
-        decl,
-        LocalDecl {
-            ty: ParsedType::Char,
-            name,
-            init: Some(Initializer::Expr(Expr::IntLiteral { value: 10, .. })),
-            ..
-        } if name == "c"
+        decl.declarators[0].initializer,
+        Some(Initializer::Expr(Expr::IntLiteral { value: 10, .. }))
     ));
     assert!(matches!(
         body[1],
@@ -555,52 +574,34 @@ fn parses_variable_declarations() {
     let first_decl = single_decl(&body[0]);
     let second_decl = single_decl(&body[1]);
 
+    assert_eq!(first_decl.base_ty, ParsedType::Int);
+    assert_name(&first_decl.declarators[0].declarator, "x");
     assert!(matches!(
-        first_decl,
-        LocalDecl {
-            ty: ParsedType::Int,
-            name,
-            init: Some(Initializer::Expr(Expr::IntLiteral { value: 1, .. })),
-            ..
-        } if name == "x"
+        first_decl.declarators[0].initializer,
+        Some(Initializer::Expr(Expr::IntLiteral { value: 1, .. }))
     ));
-    assert!(matches!(
-        second_decl,
-        LocalDecl {
-            ty: ParsedType::Char,
-            name,
-            init: None,
-            ..
-        } if name == "y"
-    ));
+    assert_eq!(second_decl.base_ty, ParsedType::Char);
+    assert_name(&second_decl.declarators[0].declarator, "y");
+    assert_eq!(second_decl.declarators[0].initializer, None);
 }
 
 #[test]
 fn parses_multiple_local_declarators() {
     let body = main_body("int main() { int a, *p, arr[4]; return 0; }");
 
-    let Statement::Decl(decls) = &body[0] else {
+    let Statement::Decl(group) = &body[0] else {
         panic!("expected declaration statement");
     };
+    assert_eq!(group.base_ty, ParsedType::Int);
+    let decls = &group.declarators;
     assert_eq!(decls.len(), 3);
-
-    assert_eq!(decls[0].name, "a");
-    assert_eq!(decls[0].ty, ParsedType::Int);
-    assert_eq!(decls[0].init, None);
-
-    assert_eq!(decls[1].name, "p");
-    assert_eq!(decls[1].ty, ParsedType::Pointer(Box::new(ParsedType::Int)));
-    assert_eq!(decls[1].init, None);
-
-    assert_eq!(decls[2].name, "arr");
-    assert_eq!(
-        decls[2].ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Int),
-            len: Some(Box::new(array_bound(4, 28))),
-        }
+    assert_name(&decls[0].declarator, "a");
+    assert_pointer_name(&decls[1].declarator, "p");
+    assert_name(
+        array_inner(&decls[2].declarator, Some(&array_bound(4, 28))),
+        "arr",
     );
-    assert_eq!(decls[2].init, None);
+    assert!(decls.iter().all(|d| d.initializer.is_none()));
 }
 
 #[test]
@@ -1032,9 +1033,9 @@ fn parses_declarations_mixed_with_statements() {
     assert!(matches!(body[3], Statement::Return { .. }));
 
     let y_decl = single_decl(&body[2]);
-    assert_eq!(y_decl.name, "y");
+    assert_name(&y_decl.declarators[0].declarator, "y");
     assert!(matches!(
-        y_decl.init,
+        y_decl.declarators[0].initializer,
         Some(Initializer::Expr(Expr::Binary {
             op: BinaryOp::Add,
             ..
@@ -1094,20 +1095,15 @@ fn parses_pointer_local_declarations() {
 
     let body = &first_function(&program).body;
 
-    assert_eq!(
-        single_decl(&body[0]).ty,
-        ParsedType::Pointer(Box::new(ParsedType::Char))
-    );
-
-    assert_eq!(
-        single_decl(&body[1]).ty,
-        ParsedType::Pointer(Box::new(ParsedType::Pointer(Box::new(ParsedType::Int))))
-    );
-
-    assert_eq!(
-        single_decl(&body[2]).ty,
-        ParsedType::Pointer(Box::new(ParsedType::UnsignedInt))
-    );
+    let buf = single_decl(&body[0]);
+    assert_eq!(buf.base_ty, ParsedType::Char);
+    assert_pointer_name(&buf.declarators[0].declarator, "buf");
+    let cursor = single_decl(&body[1]);
+    assert_eq!(cursor.base_ty, ParsedType::Int);
+    assert_pointer_name(pointer_inner(&cursor.declarators[0].declarator), "cursor");
+    let sums = single_decl(&body[2]);
+    assert_eq!(sums.base_ty, ParsedType::UnsignedInt);
+    assert_pointer_name(&sums.declarators[0].declarator, "sums");
 }
 
 #[test]
@@ -1118,13 +1114,13 @@ fn parses_signed_type_specifiers() {
 
     let body = &first_function(&program).body;
 
-    assert_eq!(single_decl(&body[0]).ty, ParsedType::Int);
+    assert_eq!(single_decl(&body[0]).base_ty, ParsedType::Int);
 
-    assert_eq!(single_decl(&body[1]).ty, ParsedType::Int);
+    assert_eq!(single_decl(&body[1]).base_ty, ParsedType::Int);
 
-    assert_eq!(single_decl(&body[2]).ty, ParsedType::Long);
+    assert_eq!(single_decl(&body[2]).base_ty, ParsedType::Long);
 
-    assert_eq!(single_decl(&body[3]).ty, ParsedType::Long);
+    assert_eq!(single_decl(&body[3]).base_ty, ParsedType::Long);
 }
 
 #[test]
@@ -1134,44 +1130,34 @@ fn parses_array_local_declarations() {
 
     let body = &first_function(&program).body;
 
-    assert_eq!(
-        single_decl(&body[0]).ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Char),
-            len: Some(Box::new(array_bound(3, 22))),
-        }
-    );
-
-    assert_eq!(
-        single_decl(&body[1]).ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Int),
-            len: Some(Box::new(array_bound(10, 35))),
-        }
-    );
-
-    assert_eq!(
-        single_decl(&body[2]).ty,
-        ParsedType::Array {
-            len: None,
-            element: Box::new(ParsedType::Char),
-        }
-    );
+    for (statement, ty, name, bound) in [
+        (&body[0], ParsedType::Char, "buf", Some(array_bound(3, 22))),
+        (&body[1], ParsedType::Int, "nums", Some(array_bound(10, 35))),
+        (&body[2], ParsedType::Char, "text", None),
+    ] {
+        let group = single_decl(statement);
+        assert_eq!(group.base_ty, ty);
+        assert_name(
+            array_inner(&group.declarators[0].declarator, bound.as_ref()),
+            name,
+        );
+    }
 }
 
 #[test]
-fn parses_transparent_parenthesized_declarator() {
+fn preserves_parenthesized_declarator_groups() {
     let program = parse_source("int main() { int (x); int ((*p)); return 0; }");
 
     let body = &first_function(&program).body;
 
-    assert_eq!(single_decl(&body[0]).name, "x");
-    assert_eq!(single_decl(&body[0]).ty, ParsedType::Int);
-
-    assert_eq!(single_decl(&body[1]).name, "p");
-    assert_eq!(
-        single_decl(&body[1]).ty,
-        ParsedType::Pointer(Box::new(ParsedType::Int))
+    let x = single_decl(&body[0]);
+    assert_eq!(x.base_ty, ParsedType::Int);
+    assert_name(grouped_inner(&x.declarators[0].declarator), "x");
+    let p = single_decl(&body[1]);
+    assert_eq!(p.base_ty, ParsedType::Int);
+    assert_pointer_name(
+        grouped_inner(grouped_inner(&p.declarators[0].declarator)),
+        "p",
     );
 }
 
@@ -1181,21 +1167,16 @@ fn parenthesized_pointer_to_array_differs_from_array_of_pointers() {
     let body = &first_function(&program).body;
 
     let pointer = single_decl(&body[0]);
-    assert_eq!(pointer.name, "p");
-    assert_eq!(
-        pointer.ty,
-        ParsedType::Pointer(Box::new(ParsedType::Array {
-            element: Box::new(ParsedType::Int),
-            len: Some(Box::new(array_bound(3, 22))),
-        }))
+    assert_eq!(pointer.base_ty, ParsedType::Int);
+    let inner = array_inner(
+        &pointer.declarators[0].declarator,
+        Some(&array_bound(3, 22)),
     );
-    assert_eq!(
-        single_decl(&body[1]).ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Pointer(Box::new(ParsedType::Int))),
-            len: Some(Box::new(array_bound(3, 33))),
-        }
-    );
+    assert_pointer_name(grouped_inner(inner), "p");
+    let array = single_decl(&body[1]);
+    assert_eq!(array.base_ty, ParsedType::Int);
+    let inner = pointer_inner(&array.declarators[0].declarator);
+    assert_name(array_inner(inner, Some(&array_bound(3, 33))), "q");
 }
 
 #[test]
@@ -1203,26 +1184,27 @@ fn parses_parenthesized_function_pointer_declaration() {
     let program = parse_source("int main() { int (*fp)(int, char *); return 0; }");
     let decl = single_decl(&first_function(&program).body[0]);
 
-    assert_eq!(decl.name, "fp");
+    assert_eq!(decl.base_ty, ParsedType::Int);
+    let DeclaratorKind::Function { inner, params } = &decl.declarators[0].declarator.kind else {
+        panic!("expected function declarator");
+    };
+    assert_pointer_name(grouped_inner(inner), "fp");
     assert_eq!(
-        decl.ty,
-        ParsedType::Pointer(Box::new(ParsedType::Function {
-            return_type: Box::new(ParsedType::Int),
-            params: vec![
-                ParamDecl {
-                    ty: ParsedType::Int,
-                    ty_span: common::span_from(23, 26),
-                    name: None,
-                    name_span: None
-                },
-                ParamDecl {
-                    ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
-                    ty_span: common::span_from(28, 32),
-                    name: None,
-                    name_span: None
-                },
-            ],
-        }))
+        params.as_slice(),
+        &[
+            ParamDecl {
+                ty: ParsedType::Int,
+                ty_span: common::span_from(23, 26),
+                name: None,
+                name_span: None
+            },
+            ParamDecl {
+                ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
+                ty_span: common::span_from(28, 32),
+                name: None,
+                name_span: None
+            },
+        ]
     );
 }
 
@@ -1230,7 +1212,7 @@ fn parses_parenthesized_function_pointer_declaration() {
 fn parses_array_initializer_list() {
     let program = parse_source("int main() { char buf[3] = {1, 2, 3}; return 0; }");
 
-    let init = &single_decl(&first_function(&program).body[0]).init;
+    let init = &single_decl(&first_function(&program).body[0]).declarators[0].initializer;
 
     let Some(Initializer::List(values)) = init else {
         panic!("expected initializer list");
@@ -1246,7 +1228,7 @@ fn parses_array_initializer_list() {
 fn parses_array_initializer_list_with_trailing_comma() {
     let program = parse_source("int main() { char buf[3] = {1, 2, 3,}; return 0; }");
 
-    let init = &single_decl(&first_function(&program).body[0]).init;
+    let init = &single_decl(&first_function(&program).body[0]).declarators[0].initializer;
 
     let Some(Initializer::List(values)) = init else {
         panic!("expected initializer list");
@@ -1262,7 +1244,7 @@ fn parses_array_initializer_list_with_trailing_comma() {
 fn parses_empty_array_initializer_list() {
     let program = parse_source("int main() { int nums[2] = {}; return 0; }");
 
-    let init = &single_decl(&first_function(&program).body[0]).init;
+    let init = &single_decl(&first_function(&program).body[0]).declarators[0].initializer;
 
     let Some(Initializer::List(values)) = init else {
         panic!("expected initializer list");
@@ -1277,14 +1259,9 @@ fn parses_array_of_pointers_declaration() {
 
     let decl = single_decl(&first_function(&program).body[0]);
 
-    assert_eq!(decl.name, "bufs");
-    assert_eq!(
-        decl.ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Pointer(Box::new(ParsedType::Char))),
-            len: Some(Box::new(array_bound(4, 24))),
-        }
-    );
+    assert_eq!(decl.base_ty, ParsedType::Char);
+    let inner = pointer_inner(&decl.declarators[0].declarator);
+    assert_name(array_inner(inner, Some(&array_bound(4, 24))), "bufs");
 }
 
 #[test]
@@ -1501,6 +1478,30 @@ fn sizeof_has_unary_precedence() {
     assert!(matches!(right.as_ref(), Expr::IntLiteral { value: 1, .. }));
 }
 
+fn assert_name(declarator: &Declarator, expected: &str) {
+    let DeclaratorKind::Name { name, .. } = &declarator.kind else {
+        panic!("expected a name");
+    };
+    assert_eq!(name, expected);
+}
+
+fn assert_pointer_name(declarator: &Declarator, expected: &str) {
+    assert_name(pointer_inner(declarator), expected);
+}
+
+#[test]
+fn rejects_initializer_on_later_typedef_declarator() {
+    for source in [
+        "typedef int A, B = 1;",
+        "int main() { typedef int A, B = 1; }",
+    ] {
+        let err = parse_source_err(source);
+        assert_eq!(err.message, "typedef declarator cannot have an initializer");
+        let equal = source.find('=').unwrap();
+        assert_eq!(err.span, common::span_from(equal, equal + 1));
+    }
+}
+
 #[test]
 fn parses_typedef_declarations() {
     let program = parse_source(
@@ -1512,17 +1513,14 @@ fn parses_typedef_declarations() {
     let ExternalDecl::Typedef(first) = &program.declarations[0] else {
         panic!("expected first declaration to be typedef");
     };
-    assert_eq!(first.name, "uLong");
-    assert_eq!(first.ty, ParsedType::UnsignedLong);
+    assert_eq!(first.base_ty, ParsedType::UnsignedLong);
+    assert_name(&first.declarators[0].declarator, "uLong");
 
     let ExternalDecl::Typedef(second) = &program.declarations[1] else {
         panic!("expected second declaration to be typedef");
     };
-    assert_eq!(second.name, "BytefPtr");
-    assert_eq!(
-        second.ty,
-        ParsedType::Pointer(Box::new(ParsedType::UnsignedChar))
-    );
+    assert_eq!(second.base_ty, ParsedType::UnsignedChar);
+    assert_pointer_name(&second.declarators[0].declarator, "BytefPtr");
 
     let function = first_function(&program);
     assert_eq!(function.name, "main");
@@ -1532,22 +1530,14 @@ fn parses_typedef_declarations() {
 fn parses_multiple_typedef_declarators() {
     let program = parse_source("typedef unsigned long uLong, *uLongp;\nint main() { return 0; }");
 
-    assert_eq!(program.declarations.len(), 3);
-
-    let ExternalDecl::Typedef(first) = &program.declarations[0] else {
-        panic!("expected first declaration to be typedef");
+    assert_eq!(program.declarations.len(), 2);
+    let ExternalDecl::Typedef(group) = &program.declarations[0] else {
+        panic!("expected a typedef group");
     };
-    assert_eq!(first.name, "uLong");
-    assert_eq!(first.ty, ParsedType::UnsignedLong);
-
-    let ExternalDecl::Typedef(second) = &program.declarations[1] else {
-        panic!("expected second declaration to be typedef");
-    };
-    assert_eq!(second.name, "uLongp");
-    assert_eq!(
-        second.ty,
-        ParsedType::Pointer(Box::new(ParsedType::UnsignedLong))
-    );
+    assert_eq!(group.base_ty, ParsedType::UnsignedLong);
+    assert_eq!(group.declarators.len(), 2);
+    assert_name(&group.declarators[0].declarator, "uLong");
+    assert_pointer_name(&group.declarators[1].declarator, "uLongp");
 
     let function = first_function(&program);
     assert_eq!(function.name, "main");
@@ -1562,30 +1552,85 @@ fn parses_function_pointer_typedef() {
     let ExternalDecl::Typedef(typedef) = &program.declarations[0] else {
         panic!("expected typedef declaration");
     };
-    assert_eq!(typedef.name, "handler");
+    assert_eq!(typedef.base_ty, ParsedType::Int);
+    let DeclaratorKind::Function { inner, params } = &typedef.declarators[0].declarator.kind else {
+        panic!("expected a function declarator");
+    };
+    let DeclaratorKind::Grouped(pointer) = &inner.kind else {
+        panic!("expected a grouped pointer");
+    };
+    assert_pointer_name(pointer, "handler");
     assert_eq!(
-        typedef.ty,
-        ParsedType::Pointer(Box::new(ParsedType::Function {
-            return_type: Box::new(ParsedType::Int),
-            params: vec![
-                ParamDecl {
-                    ty: ParsedType::Int,
-                    ty_span: common::span_from(23, 26),
-                    name: None,
-                    name_span: None
-                },
-                ParamDecl {
-                    ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
-                    ty_span: common::span_from(28, 32),
-                    name: Some("buf".to_owned()),
-                    name_span: Some(common::span_from(34, 37))
-                },
-            ],
-        }))
+        params.as_slice(),
+        &[
+            ParamDecl {
+                ty: ParsedType::Int,
+                ty_span: common::span_from(23, 26),
+                name: None,
+                name_span: None
+            },
+            ParamDecl {
+                ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
+                ty_span: common::span_from(28, 32),
+                name: Some("buf".to_owned()),
+                name_span: Some(common::span_from(34, 37))
+            },
+        ]
     );
 
     let function = first_function(&program);
     assert_eq!(function.name, "main");
+}
+
+fn assert_int_x_char_y_fields(fields: &[DeclarationGroup]) {
+    assert_eq!(fields.len(), 2);
+    for (group, ty, name) in [
+        (&fields[0], ParsedType::Int, "x"),
+        (&fields[1], ParsedType::Char, "y"),
+    ] {
+        assert_eq!(group.base_ty, ty);
+        assert_eq!(group.declarators.len(), 1);
+        assert_name(&group.declarators[0].declarator, name);
+    }
+}
+
+#[test]
+fn comma_separated_struct_fields_share_one_declaration_group() {
+    let program = parse_source("struct Box { struct { int x; } a, *p; };");
+    let ExternalDecl::TypeDecl {
+        ty: ParsedType::Struct {
+            fields: Some(fields),
+            ..
+        },
+        ..
+    } = &program.declarations[0]
+    else {
+        panic!("expected complete struct declaration");
+    };
+    assert_eq!(fields.len(), 1);
+    assert!(matches!(
+        fields[0].base_ty,
+        ParsedType::Struct {
+            name: None,
+            fields: Some(_)
+        }
+    ));
+    let decls = &fields[0].declarators;
+    assert_eq!(decls.len(), 2);
+    assert_name(&decls[0].declarator, "a");
+    assert_pointer_name(&decls[1].declarator, "p");
+}
+
+#[test]
+fn rejects_initializer_on_later_struct_field() {
+    let err = parse_source_err("struct Pair { int x, y = 1; };");
+    assert_eq!(err.message, "struct field cannot have initializer");
+}
+
+#[test]
+fn tag_declaration_alone_does_not_supply_a_struct_field() {
+    let err = parse_source_err("struct Outer { struct Inner; };");
+    assert_eq!(err.message, "struct must have at least one field");
 }
 
 #[test]
@@ -1595,20 +1640,16 @@ fn parses_anonymous_struct_typedef() {
     let ExternalDecl::Typedef(typedef) = &program.declarations[0] else {
         panic!("expected typedef declaration");
     };
-    assert_eq!(typedef.name, "Pair");
+    assert_name(&typedef.declarators[0].declarator, "Pair");
 
     let ParsedType::Struct {
         name: None,
         fields: Some(fields),
-    } = &typedef.ty
+    } = &typedef.base_ty
     else {
         panic!("expected struct typedef type");
     };
-    assert_eq!(fields.len(), 2);
-    assert_eq!(fields[0].name, "x");
-    assert_eq!(fields[0].ty, ParsedType::Int);
-    assert_eq!(fields[1].name, "y");
-    assert_eq!(fields[1].ty, ParsedType::Char);
+    assert_int_x_char_y_fields(fields);
 }
 
 #[test]
@@ -1619,9 +1660,9 @@ fn parses_opaque_tagged_struct_typedef() {
         panic!("expected typedef declaration");
     };
 
-    assert_eq!(typedef.name, "FILE");
+    assert_name(&typedef.declarators[0].declarator, "FILE");
     assert_eq!(
-        typedef.ty,
+        typedef.base_ty,
         ParsedType::Struct {
             name: Some("FILE".to_string()),
             fields: None,
@@ -1654,16 +1695,12 @@ fn parses_local_anonymous_struct_object() {
     let ParsedType::Struct {
         name: None,
         fields: Some(fields),
-    } = &decl.ty
+    } = &decl.base_ty
     else {
         panic!("expected local struct object type");
     };
-    assert_eq!(decl.name, "value");
-    assert_eq!(fields.len(), 2);
-    assert_eq!(fields[0].name, "x");
-    assert_eq!(fields[0].ty, ParsedType::Int);
-    assert_eq!(fields[1].name, "y");
-    assert_eq!(fields[1].ty, ParsedType::Char);
+    assert_name(&decl.declarators[0].declarator, "value");
+    assert_int_x_char_y_fields(fields);
 }
 
 #[test]
@@ -1683,11 +1720,7 @@ fn parses_standalone_complete_struct_tag_definition() {
     };
 
     assert_eq!(name, "Point");
-    assert_eq!(fields.len(), 2);
-    assert_eq!(fields[0].name, "x");
-    assert_eq!(fields[0].ty, ParsedType::Int);
-    assert_eq!(fields[1].name, "y");
-    assert_eq!(fields[1].ty, ParsedType::Char);
+    assert_int_x_char_y_fields(fields);
 }
 
 #[test]
@@ -1695,13 +1728,13 @@ fn parses_pointer_to_opaque_tagged_struct() {
     let body = main_body("int main() { struct FILE *file; return sizeof(file); }");
     let decl = single_decl(&body[0]);
 
-    assert_eq!(decl.name, "file");
+    assert_pointer_name(&decl.declarators[0].declarator, "file");
     assert_eq!(
-        decl.ty,
-        ParsedType::Pointer(Box::new(ParsedType::Struct {
+        decl.base_ty,
+        ParsedType::Struct {
             name: Some("FILE".to_string()),
-            fields: None,
-        }))
+            fields: None
+        }
     );
 }
 
@@ -1722,11 +1755,7 @@ fn parses_complete_tagged_struct_object() {
         panic!("expected complete tagged struct type");
     };
     assert_eq!(name, "Point");
-    assert_eq!(fields.len(), 2);
-    assert_eq!(fields[0].name, "x");
-    assert_eq!(fields[0].ty, ParsedType::Int);
-    assert_eq!(fields[1].name, "y");
-    assert_eq!(fields[1].ty, ParsedType::Char);
+    assert_int_x_char_y_fields(fields);
 }
 
 #[test]
@@ -1736,11 +1765,8 @@ fn parses_pointer_to_struct_typedef() {
     );
     let decl = single_decl(&body[0]);
 
-    assert_eq!(decl.name, "p");
-    assert_eq!(
-        decl.ty,
-        ParsedType::Pointer(Box::new(typedef_name("Ctx", 72)))
-    );
+    assert_pointer_name(&decl.declarators[0].declarator, "p");
+    assert_eq!(decl.base_ty, typedef_name("Ctx", 72));
 }
 
 #[test]
@@ -1835,14 +1861,13 @@ fn parses_local_typedef_declarations() {
     let Statement::Typedef(names) = &body[0] else {
         panic!("expected local typedefs");
     };
-    assert_eq!(names.len(), 2);
-    assert_eq!(names[0].name, "T");
-    assert_eq!(names[0].ty, ParsedType::Char);
-    assert_eq!(names[1].name, "Ptr");
-    assert_eq!(names[1].ty, ParsedType::Pointer(Box::new(ParsedType::Char)));
+    assert_eq!(names.base_ty, ParsedType::Char);
+    assert_eq!(names.declarators.len(), 2);
+    assert_name(&names.declarators[0].declarator, "T");
+    assert_pointer_name(&names.declarators[1].declarator, "Ptr");
     let decl = single_decl(&body[1]);
-    assert_eq!(decl.name, "x");
-    assert_eq!(decl.ty, typedef_name("T", 35));
+    assert_name(&decl.declarators[0].declarator, "x");
+    assert_eq!(decl.base_ty, typedef_name("T", 35));
 }
 
 #[test]
@@ -1851,8 +1876,8 @@ fn local_typedef_shadows_outer_typedef() {
 
     assert!(matches!(body[0], Statement::Typedef(_)));
     let decl = single_decl(&body[1]);
-    assert_eq!(decl.name, "x");
-    assert_eq!(decl.ty, typedef_name("T", 44));
+    assert_name(&decl.declarators[0].declarator, "x");
+    assert_eq!(decl.base_ty, typedef_name("T", 44));
 }
 
 #[test]
@@ -1864,12 +1889,12 @@ fn typedef_scope_is_restored_after_block() {
     };
     assert!(matches!(block[0], Statement::Typedef(_)));
     let inner_decl = single_decl(&block[1]);
-    assert_eq!(inner_decl.name, "x");
-    assert_eq!(inner_decl.ty, typedef_name("T", 46));
+    assert_name(&inner_decl.declarators[0].declarator, "x");
+    assert_eq!(inner_decl.base_ty, typedef_name("T", 46));
 
     let outer_decl = single_decl(&body[1]);
-    assert_eq!(outer_decl.name, "y");
-    assert_eq!(outer_decl.ty, typedef_name("T", 53));
+    assert_name(&outer_decl.declarators[0].declarator, "y");
+    assert_eq!(outer_decl.base_ty, typedef_name("T", 53));
 }
 
 #[test]
@@ -1877,8 +1902,8 @@ fn object_declaration_shadows_typedef_name() {
     let body = main_body("typedef int T; int main() { int T = 3; return T; }");
 
     let decl = single_decl(&body[0]);
-    assert_eq!(decl.name, "T");
-    assert_eq!(decl.ty, ParsedType::Int);
+    assert_name(&decl.declarators[0].declarator, "T");
+    assert_eq!(decl.base_ty, ParsedType::Int);
     assert!(matches!(return_expr(&body[1]), Expr::Variable { name, .. } if name == "T"));
 }
 
@@ -1902,8 +1927,8 @@ fn for_init_object_name_scope_is_restored_after_loop() {
 
     assert!(matches!(body[0], Statement::For { .. }));
     let decl = single_decl(&body[1]);
-    assert_eq!(decl.name, "y");
-    assert_eq!(decl.ty, typedef_name("T", 66));
+    assert_name(&decl.declarators[0].declarator, "y");
+    assert_eq!(decl.base_ty, typedef_name("T", 66));
 }
 
 #[test]
@@ -2018,7 +2043,7 @@ fn rejects_empty_enum_definition() {
 fn parses_short_with_implicit_signedness() {
     for spec in ["short", "short int", "int short"] {
         let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
-        assert_eq!(single_decl(&decl).ty, ParsedType::Short, "{spec}");
+        assert_eq!(single_decl(&decl).base_ty, ParsedType::Short, "{spec}");
     }
 }
 
@@ -2036,7 +2061,7 @@ fn parses_short_with_explicit_signedness_in_either_order() {
             format!("int short {sign}"),
         ] {
             let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
-            assert_eq!(single_decl(&decl).ty, expected, "{spec}");
+            assert_eq!(single_decl(&decl).base_ty, expected, "{spec}");
         }
     }
 }
@@ -2078,7 +2103,7 @@ fn boolean_literals_can_start_statements_and_preserve_their_spans() {
 fn both_bool_spellings_declare_the_same_type() {
     for spec in ["bool", "_Bool"] {
         let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
-        assert_eq!(single_decl(&decl).ty, ParsedType::Bool, "{spec}");
+        assert_eq!(single_decl(&decl).base_ty, ParsedType::Bool, "{spec}");
     }
 }
 
@@ -2112,7 +2137,7 @@ fn rejects_repeated_builtin_specifiers_void() {
 #[test]
 fn repeated_const_qualifiers_are_allowed() {
     let decl = only_statement("int main(void) { const unsigned const short x; }");
-    assert_eq!(single_decl(&decl).ty, ParsedType::UnsignedShort);
+    assert_eq!(single_decl(&decl).base_ty, ParsedType::UnsignedShort);
 }
 
 #[test]
@@ -2123,7 +2148,7 @@ fn char_specifiers_preserve_the_character_base_type() {
         ("unsigned char", ParsedType::UnsignedChar),
     ] {
         let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
-        assert_eq!(single_decl(&decl).ty, expected, "{spec}");
+        assert_eq!(single_decl(&decl).base_ty, expected, "{spec}");
     }
 }
 
@@ -2140,6 +2165,6 @@ fn bare_signedness_specifiers_select_the_corresponding_int_type() {
         ("unsigned", ParsedType::UnsignedInt),
     ] {
         let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
-        assert_eq!(single_decl(&decl).ty, expected, "{spec}");
+        assert_eq!(single_decl(&decl).base_ty, expected, "{spec}");
     }
 }
