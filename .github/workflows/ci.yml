@@ -11,9 +11,9 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: DeterminateSystems/magic-nix-cache-action@v13
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
 
       - name: Check formatting
         run: nix develop --command cargo fmt --all -- --check
@@ -33,7 +33,7 @@ jobs:
         run: nix flake check
       - name: Upload C23 badge endpoint
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'kteal/rivet'
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/pages
 
@@ -53,4 +53,4 @@ jobs:
     steps:
       - name: Publish C23 badge endpoint
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
