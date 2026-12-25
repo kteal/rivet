@@ -1,8 +1,9 @@
-use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
+use crate::ast::{BinaryOp, MemberAccessKind, UnaryOp};
 use crate::source::Span;
 use crate::typed_ast::{
-    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
-    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
+    GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
+    TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram,
+    TypedStatement,
 };
 use crate::types::{IntegerProperties, IntegerRank, Type, TypeTable};
 use std::collections::HashMap;

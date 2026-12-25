@@ -14,6 +14,7 @@ flowchart TD
     pp -.->|SourceMap| diag["Driver diagnostics on stderr"]
     parse -.->|ParseError| diag
     check -.->|SemanticError| diag
+    gen -.->|CodegenError| diag
 ```
 
 The typed syntax tree is the last representation before assembly. Frame
@@ -78,21 +79,34 @@ A local variable can hide a typedef from an outer scope.
 
 ### Declarations
 
-Declaration specifiers supply the shared base type. Each declarator then
-adds its own structure. In `unsigned short table[3], *p;`, the array and
-pointer share the same element type.
+At file scope the parser produces one `ExternalDecl` per declaration group
+or function definition. A `DeclarationGroup` stores the shared base type,
+storage class, and a list of declarators with optional initializers.
+A standalone tag declaration has an empty list.
+
+For `unsigned short table[3], *p;`, the parser preserves both declarator
+trees. The checker resolves the base type once and applies each tree to it.
 
 ```mermaid
 flowchart TD
-    spec["unsigned short"] --> lower["lower_decl_spec"]
-    lower --> base["Type::UnsignedShort"]
-    base --> a["lower_declarator for table"]
-    base --> p["lower_declarator for p"]
+    spec["unsigned short"] --> lower["Parser · lower_decl_spec"]
+    lower --> parsed["ParsedType::UnsignedShort"]
+    parsed --> resolve["Sema · resolve_type"]
+    resolve --> base["Type::UnsignedShort"]
+    base --> a["apply_declarator for table"]
+    base --> p["apply_declarator for p"]
     arr["Array declarator, length 3"] --> a
     ptr["Pointer declarator"] --> p
     a --> at["Array of three unsigned shorts"]
     p --> pt["Pointer to unsigned short"]
 ```
+
+For a function definition, the parser uses `function_params` to find the
+parameter list and register parameter names before parsing the body.
+The derived operator closest to the name determines whether the name
+declares a function. For example, `int *f(int)` declares a function and
+`int (*f)(int)` declares a pointer. Unnamed parameters use an `Abstract`
+leaf in place of a name.
 
 For built-in types, the parser records signedness, width, and base type
 separately. This accepts different orders of valid specifiers and lets the
@@ -133,6 +147,19 @@ and enclosing switches to validate statements in context.
 Object references carry a `LocalId` or `GlobalId`. In the example, both uses
 of `i` refer to the same local slot. Code generation can find the slot by ID
 even when another block declares a different variable named `i`.
+
+### File-scope declarations
+
+The first pass registers symbols and resolves linkage. A single group can
+contain both objects and function prototypes. The checker classifies each
+declarator by its resolved type, so a function typedef works too. Parameter
+adjustment turns an array into a pointer to its element and a function into
+a pointer to that function. For `int m[2][3]`, the element is a row of
+three integers.
+
+The second pass checks function bodies and global initializers. It uses the
+registered symbols to emit typed globals only for objects. Typedefs and
+prototypes have already supplied their type information.
 
 ### When an expression needs an address
 

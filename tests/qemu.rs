@@ -2488,3 +2488,17 @@ fn qemu_unary_plus_promotes_char() {
 fn qemu_binary_integer_constant() {
     run_qemu_case("binary", "int main(void) { return 0b101; }", 5);
 }
+
+#[test]
+fn qemu_mixed_file_scope_declaration_and_matrix_parameter() {
+    run_qemu_case(
+        "mixed-global-declarators",
+        "int matrix[2][3], read_cell(int m[2][3]), answer = 42;
+         int read_cell(int m[2][3]) { return m[1][2]; }
+         int main(void) {
+             matrix[1][2] = answer;
+             return read_cell(matrix);
+         }",
+        42,
+    );
+}

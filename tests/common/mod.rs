@@ -32,27 +32,77 @@ pub fn param(name: &str) -> ParamDecl {
 
 pub fn param_with_span(ty: ParsedType, name: &str, name_span: Span) -> ParamDecl {
     ParamDecl {
-        ty,
-        ty_span: span(),
-        name: Some(name.to_string()),
-        name_span: Some(name_span),
+        base_ty: ty,
+        spec_span: span(),
+        declarator: named(name, name_span),
     }
 }
 
-pub fn decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> Statement {
-    Statement::Decl(DeclarationGroup {
-        base_ty: ty,
+fn named(name: &str, name_span: Span) -> Declarator {
+    Declarator {
+        kind: DeclaratorKind::Name {
+            name: name.to_owned(),
+            name_span,
+        },
+    }
+}
+
+fn function_declarator(name: &str, name_span: Span, params: Vec<ParamDecl>) -> Declarator {
+    Declarator {
+        kind: DeclaratorKind::Function {
+            inner: Box::new(named(name, name_span)),
+            params,
+        },
+    }
+}
+
+pub fn function_def(
+    base_ty: ParsedType,
+    name: &str,
+    name_span: Span,
+    params: Vec<ParamDecl>,
+    body: Vec<Statement>,
+) -> FunctionDef {
+    FunctionDef {
+        base_ty,
         spec_span: span(),
+        storage_class: None,
+        declarator: function_declarator(name, name_span, params),
+        body,
+    }
+}
+
+fn single_declaration(
+    base_ty: ParsedType,
+    declarator: Declarator,
+    initializer: Option<Initializer>,
+) -> DeclarationGroup {
+    DeclarationGroup {
+        base_ty,
+        spec_span: span(),
+        storage_class: None,
         declarators: vec![InitDeclarator {
-            declarator: Declarator {
-                kind: DeclaratorKind::Name {
-                    name: name.to_owned(),
-                    name_span: span(),
-                },
-            },
-            initializer: init,
+            declarator,
+            initializer,
         }],
-    })
+    }
+}
+
+pub fn prototype(
+    base_ty: ParsedType,
+    name: &str,
+    name_span: Span,
+    params: Vec<ParamDecl>,
+) -> DeclarationGroup {
+    single_declaration(base_ty, function_declarator(name, name_span, params), None)
+}
+
+pub fn global_decl(name: &str, ty: ParsedType, init: Option<Initializer>) -> DeclarationGroup {
+    single_declaration(ty, named(name, span()), init)
+}
+
+pub fn decl(ty: ParsedType, name: &str, init: Option<Initializer>) -> Statement {
+    Statement::Decl(global_decl(name, ty, init))
 }
 
 pub const fn return_stmt(expr: Expr) -> Statement {
@@ -93,10 +143,7 @@ pub fn functions(program: &Program) -> Vec<&FunctionDef> {
         .iter()
         .filter_map(|decl| match decl {
             ExternalDecl::FunctionDef(function) => Some(function),
-            ExternalDecl::Typedef(_)
-            | ExternalDecl::FunctionDecl(_)
-            | ExternalDecl::Global(_)
-            | ExternalDecl::TypeDecl { .. } => None,
+            ExternalDecl::Declaration(_) => None,
         })
         .collect()
 }

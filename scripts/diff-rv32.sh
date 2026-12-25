@@ -76,6 +76,11 @@ gcc_exe="$workdir/gcc"
 cat > "$start_file" <<'EOF'
 .globl _start
 _start:
+    # Relaxed global accesses use gp. Its own initialization must stay PC-relative.
+    .option push
+    .option norelax
+    la gp, __global_pointer$
+    .option pop
     call main
     li a7, 93
     ecall

@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     BinaryOp, DeclarationGroup, Declarator, DeclaratorKind, Enumerator, Expr, ExternalDecl,
-    FunctionDef, GlobalDecl, Initializer, IntLiteralBase, IntLiteralSuffix, Linkage,
-    MemberAccessKind, ParamDecl, ParsedType, Program, Statement, UnaryOp,
+    FunctionDef, InitDeclarator, Initializer, IntLiteralBase, IntLiteralSuffix, MemberAccessKind,
+    ParamDecl, ParsedType, Program, Statement, StorageClass, UnaryOp,
 };
 use crate::source::Span;
 use crate::types::{
@@ -13,9 +13,9 @@ use crate::types::{
 
 use crate::const_eval::{ConstEvalError, ConstEvalErrorKind};
 use crate::typed_ast::{
-    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExpr, TypedExprKind, TypedExternalDecl,
-    TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl, TypedParam, TypedProgram,
-    TypedStatement,
+    GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
+    TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl,
+    TypedParam, TypedProgram, TypedStatement,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -465,7 +465,7 @@ impl Checker {
         for decl_group in groups {
             let base_ty = self.resolve_type(&decl_group.base_ty, decl_group.spec_span)?;
             for decl in &decl_group.declarators {
-                let (name, span) = decl.declarator.name();
+                let (name, span) = decl.declarator.name().expect("requires named declarator");
                 let ty = self.apply_declarator(base_ty.clone(), &decl.declarator, span)?;
                 self.validate_object_type(&ty, span)?;
                 fields.push(StructField {
@@ -564,15 +564,20 @@ impl Checker {
     fn resolve_params(&mut self, params: &[ParamDecl]) -> Result<Vec<Type>, SemanticError> {
         let mut resolved = vec![];
         for p in params {
-            let ty = self.resolve_type(&p.ty, p.ty_span)?;
+            let resolved_base_ty = self.resolve_type(&p.base_ty, p.spec_span)?;
+            let ty = self.apply_declarator(resolved_base_ty, &p.declarator, p.spec_span)?;
             match ty {
-                Type::Void if p.name.is_none() && params.len() == 1 => break,
+                Type::Void if p.declarator.name().is_none() && params.len() == 1 => break,
                 Type::Void => {
                     return Err(SemanticError {
                         message: "cannot have 'void' parameter type".to_string(),
-                        span: p.ty_span,
+                        span: p.spec_span,
                     });
                 }
+                Type::Array { element, .. } | Type::IncompleteArray { element } => {
+                    resolved.push(Type::Pointer(element));
+                }
+                Type::Function(_) => resolved.push(Type::Pointer(Box::new(ty))),
                 _ => resolved.push(ty),
             }
         }
@@ -703,17 +708,10 @@ impl Checker {
         &mut self,
         name: &str,
         name_span: Span,
-        return_type: &ParsedType,
-        params: &[ParamDecl],
+        function_type: FunctionType,
         linkage: Linkage,
         has_body: bool,
     ) -> Result<(), SemanticError> {
-        let return_type = self.resolve_type(return_type, name_span)?;
-        let FunctionType {
-            return_type,
-            params: param_types,
-        } = self.resolve_function_type(return_type, params, name_span)?;
-        let return_type = *return_type;
         match self.global_symbols.get_mut(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
                 return Err(SemanticError {
@@ -724,22 +722,22 @@ impl Checker {
                 });
             }
             Some(GlobalOrdinarySymbol::Function(function)) => {
-                if function.return_type != return_type {
+                if function.return_type != *function_type.return_type {
                     return Err(SemanticError {
                         message: format!(
                             "function declaration and definition must have same return type, got '{}' and '{}'",
                             self.types.display(&function.return_type),
-                            self.types.display(&return_type)
+                            self.types.display(&function_type.return_type)
                         ),
                         span: name_span,
                     });
                 }
-                if function.param_types != param_types {
+                if function.param_types != function_type.params {
                     return Err(SemanticError {
                         message: format!(
                             "function declaration and definition must have same parameter types, got '{}' and '{}'",
                             self.types.format_type_list(&function.param_types),
-                            self.types.format_type_list(&param_types)
+                            self.types.format_type_list(&function_type.params)
                         ),
                         span: name_span,
                     });
@@ -775,12 +773,12 @@ impl Checker {
             }
             None => {
                 // For now, limit to 8 args (no stack-passed arguments)
-                if param_types.len() > 8 {
+                if function_type.params.len() > 8 {
                     return Err(SemanticError {
                         message: format!(
                             "too many parameters in function {}, got {}, max 8",
                             name,
-                            param_types.len()
+                            function_type.params.len()
                         ),
                         span: name_span,
                     });
@@ -788,8 +786,8 @@ impl Checker {
                 self.global_symbols.insert(
                     name.to_string(),
                     GlobalOrdinarySymbol::Function(FunctionInfo {
-                        return_type,
-                        param_types,
+                        return_type: *function_type.return_type,
+                        param_types: function_type.params,
                         defined: has_body,
                         linkage,
                     }),
@@ -1203,7 +1201,7 @@ impl Checker {
         let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
 
         for decl in &group.declarators {
-            let (name, span) = decl.declarator.name();
+            let (name, span) = decl.declarator.name().expect("requires named declarator");
             let ty = self.apply_declarator(base_ty.clone(), &decl.declarator, span)?;
             self.declare_typedef(name, ty, span)?;
         }
@@ -1217,7 +1215,7 @@ impl Checker {
         span: Span,
     ) -> Result<Type, SemanticError> {
         match &declarator.kind {
-            DeclaratorKind::Name { .. } => Ok(base_ty),
+            DeclaratorKind::Name { .. } | DeclaratorKind::Abstract => Ok(base_ty),
             DeclaratorKind::Pointer(inner) => {
                 self.apply_declarator(Type::Pointer(Box::new(base_ty)), inner, span)
             }
@@ -2235,7 +2233,10 @@ impl Checker {
         let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
         let mut typed_declarations = vec![];
         for init_decl in &group.declarators {
-            let (name, span) = init_decl.declarator.name();
+            let (name, span) = init_decl
+                .declarator
+                .name()
+                .expect("requires named declarator");
             let ty = self.apply_declarator(base_ty.clone(), &init_decl.declarator, span)?;
             if matches!(ty, Type::Function(_)) {
                 return Err(SemanticError {
@@ -2460,27 +2461,33 @@ impl Checker {
         function: &FunctionDef,
     ) -> Result<TypedFunction, SemanticError> {
         self.enter_scope();
-        let function_symbol = self
-            .resolve_function(&function.name, function.name_span)?
-            .clone();
+        let (name, name_span) = function
+            .declarator
+            .name()
+            .expect("must have named declarator");
+        let function_symbol = self.resolve_function(name, name_span)?.clone();
         let old_return_type = self
             .current_function_return_type
             .replace(function_symbol.return_type.clone());
 
         let res = (|| -> Result<TypedFunction, SemanticError> {
             let mut typed_params = vec![];
-            for (resolved_ty, param) in function_symbol.param_types.iter().zip(&function.params) {
-                let (Some(name), Some(name_span)) = (&param.name, param.name_span) else {
+            let params = function
+                .declarator
+                .function_params()
+                .expect("expected function declarator");
+            for (resolved_ty, param) in function_symbol.param_types.iter().zip(params) {
+                let Some((name, name_span)) = param.declarator.name() else {
                     return Err(SemanticError {
                         message: "expected parameter name in function definition".to_string(),
-                        span: param.ty_span,
+                        span: param.spec_span,
                     });
                 };
                 let symbol = self.declare_local(resolved_ty, name, name_span)?;
                 typed_params.push(TypedParam {
                     id: symbol.id,
                     ty: symbol.ty,
-                    name: name.clone(),
+                    name: name.to_string(),
                     name_span,
                 });
             }
@@ -2491,11 +2498,11 @@ impl Checker {
 
             Ok(TypedFunction {
                 return_type: function_symbol.return_type.clone(),
-                name: function.name.clone(),
-                name_span: function.name_span,
+                name: name.to_string(),
+                name_span,
                 params: typed_params,
                 body: typed_body,
-                linkage: function.linkage,
+                linkage: function_symbol.linkage,
             })
         })();
 
@@ -2504,12 +2511,16 @@ impl Checker {
         res
     }
 
-    fn check_global_decl(&mut self, global: &GlobalDecl) -> Result<TypedGlobalDecl, SemanticError> {
-        let global_symbol = self.resolve_global_object(&global.name, global.name_span)?;
+    fn check_global_decl(
+        &mut self,
+        global: &InitDeclarator,
+    ) -> Result<TypedGlobalDecl, SemanticError> {
+        let (name, name_span) = global.declarator.name().expect("must be named declarator");
+        let global_symbol = self.resolve_global_object(name, name_span)?;
         let typed_init = global
-            .init
+            .initializer
             .as_ref()
-            .map(|init| self.check_initializer(&global_symbol.ty, global.name_span, init))
+            .map(|init| self.check_initializer(&global_symbol.ty, name_span, init))
             .transpose()?;
         let global_init = match &typed_init {
             Some(TypedInitializer::Expr(expr)) => Some(GlobalInitializer::Scalar(
@@ -2527,8 +2538,8 @@ impl Checker {
         Ok(TypedGlobalDecl {
             id: global_symbol.id,
             ty: global_symbol.ty,
-            name: global.name.clone(),
-            name_span: global.name_span,
+            name: name.to_string(),
+            name_span,
             init: global_init,
             linkage: global_symbol.linkage,
         })
@@ -2543,6 +2554,84 @@ impl Checker {
             }),
         }
     }
+
+    fn resolve_linkage(
+        &self,
+        name: &str,
+        storage_class: Option<StorageClass>,
+        is_function: bool,
+    ) -> Linkage {
+        match (storage_class, is_function) {
+            (Some(StorageClass::Static), _) => Linkage::Internal,
+            (Some(StorageClass::Extern), _) | (None, true) => {
+                let symbol = self.global_symbols.get(name);
+                match symbol {
+                    Some(GlobalOrdinarySymbol::Function(func)) => func.linkage,
+                    Some(GlobalOrdinarySymbol::GlobalObject(obj)) => obj.linkage,
+                    _ => Linkage::External,
+                }
+            }
+            (None, false) => Linkage::External,
+            (Some(StorageClass::Typedef), _) => unreachable!("handled previously"),
+        }
+    }
+
+    fn declare_external_group(&mut self, group: &DeclarationGroup) -> Result<(), SemanticError> {
+        if group.storage_class == Some(StorageClass::Typedef) {
+            return self.check_typedef_group(group);
+        }
+        let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
+
+        for decl in &group.declarators {
+            let (name, name_span) = decl.declarator.name().expect("must be named declarator");
+            let ty = self.apply_declarator(base_ty.clone(), &decl.declarator, name_span)?;
+            let linkage =
+                self.resolve_linkage(name, group.storage_class, matches!(ty, Type::Function(_)));
+            match ty {
+                Type::Function(function_type) => {
+                    if decl.initializer.is_some() {
+                        return Err(SemanticError {
+                            message: "function declaration cannot have an initializer".to_string(),
+                            span: group.spec_span,
+                        });
+                    }
+
+                    self.declare_function_signature(
+                        name,
+                        name_span,
+                        *function_type,
+                        linkage,
+                        false,
+                    )?;
+                }
+                ty => {
+                    let completed_ty = Self::complete_decl_type_from_initializer(
+                        &ty,
+                        decl.initializer.as_ref(),
+                        name_span,
+                    )?;
+                    self.declare_global(name, name_span, completed_ty, linkage)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn declare_function_def(&mut self, function: &FunctionDef) -> Result<(), SemanticError> {
+        let (name, name_span) = function
+            .declarator
+            .name()
+            .expect("must be named declarator");
+        let base_ty = self.resolve_type(&function.base_ty, function.spec_span)?;
+        let ty = self.apply_declarator(base_ty, &function.declarator, name_span)?;
+
+        let Type::Function(function_type) = ty else {
+            unreachable!("parser guarantees a function declarator")
+        };
+        let linkage = self.resolve_linkage(name, function.storage_class, true);
+        self.declare_function_signature(name, name_span, *function_type, linkage, true)
+    }
 }
 
 /// Performs semantic analysis and returns a typed AST.
@@ -2552,52 +2641,20 @@ impl Checker {
 /// Returns a [`SemanticError`] when the program violates the currently supported
 /// semantic rules, such as using undeclared variables, redeclaring locals, or
 /// applying operators to unsupported operand types.
+///
+/// # Panics
+///
+/// Panics if a manually constructed AST violates parser invariants, such as
+/// an unnamed file-scope object or a function definition without a function
+/// declarator.
 pub fn check(program: &Program) -> Result<TypedProgram, SemanticError> {
     let mut checker = Checker::new();
 
     for decl in &program.declarations {
         match decl {
-            ExternalDecl::FunctionDecl(function) => {
-                checker.declare_function_signature(
-                    &function.name,
-                    function.name_span,
-                    &function.return_type,
-                    &function.params,
-                    function.linkage,
-                    false,
-                )?;
-            }
-            ExternalDecl::FunctionDef(function) => {
-                checker.declare_function_signature(
-                    &function.name,
-                    function.name_span,
-                    &function.return_type,
-                    &function.params,
-                    function.linkage,
-                    true,
-                )?;
-            }
-            ExternalDecl::Global(global) => {
-                let completed_ty = checker.resolve_type(&global.ty, global.name_span)?;
-                let completed_ty = Checker::complete_decl_type_from_initializer(
-                    &completed_ty,
-                    global.init.as_ref(),
-                    global.name_span,
-                )?;
-                checker.declare_global(
-                    &global.name,
-                    global.name_span,
-                    completed_ty,
-                    global.linkage,
-                )?;
-            }
-            ExternalDecl::Typedef(typedefs) => {
-                checker.check_typedef_group(typedefs)?;
-            }
-            ExternalDecl::TypeDecl { ty, span } => {
-                checker.resolve_type(ty, *span)?;
-            }
-        }
+            ExternalDecl::Declaration(group) => checker.declare_external_group(group),
+            ExternalDecl::FunctionDef(function) => checker.declare_function_def(function),
+        }?;
     }
 
     checker.check_main_function(program.eof_span)?;
@@ -2610,12 +2667,22 @@ pub fn check(program: &Program) -> Result<TypedProgram, SemanticError> {
                     checker.check_function_def(function)?,
                 ));
             }
-            ExternalDecl::Global(global) => {
-                declarations.push(TypedExternalDecl::Global(
-                    checker.check_global_decl(global)?,
-                ));
+            ExternalDecl::Declaration(group) => {
+                if group.storage_class == Some(StorageClass::Typedef) {
+                    continue;
+                }
+                for init_decl in &group.declarators {
+                    let (name, _) = init_decl
+                        .declarator
+                        .name()
+                        .expect("expect named declarator");
+                    let symbol = checker.global_symbols.get(name);
+                    if let Some(GlobalOrdinarySymbol::GlobalObject(_)) = symbol {
+                        let typed_global_decl = checker.check_global_decl(init_decl)?;
+                        declarations.push(TypedExternalDecl::Global(typed_global_decl));
+                    }
+                }
             }
-            _ => (),
         }
     }
 

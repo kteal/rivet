@@ -8,53 +8,24 @@ pub struct Program {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExternalDecl {
-    FunctionDecl(FunctionDecl),
+    Declaration(DeclarationGroup),
     FunctionDef(FunctionDef),
-    Typedef(DeclarationGroup),
-    Global(GlobalDecl),
-    TypeDecl { ty: ParsedType, span: Span },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Linkage {
-    External,
-    Internal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionDef {
-    pub return_type: ParsedType,
-    pub name: String,
-    pub name_span: Span,
-    pub params: Vec<ParamDecl>,
+    pub base_ty: ParsedType,
+    pub spec_span: Span,
+    pub storage_class: Option<StorageClass>,
+    pub declarator: Declarator,
     pub body: Vec<Statement>,
-    pub linkage: Linkage,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FunctionDecl {
-    pub return_type: ParsedType,
-    pub name: String,
-    pub name_span: Span,
-    pub params: Vec<ParamDecl>,
-    pub linkage: Linkage,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GlobalDecl {
-    pub ty: ParsedType,
-    pub name: String,
-    pub name_span: Span,
-    pub init: Option<Initializer>,
-    pub linkage: Linkage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamDecl {
-    pub ty: ParsedType,
-    pub ty_span: Span,
-    pub name: Option<String>,
-    pub name_span: Option<Span>,
+    pub base_ty: ParsedType,
+    pub spec_span: Span,
+    pub declarator: Declarator,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -399,13 +370,33 @@ pub struct Declarator {
 }
 
 impl Declarator {
-    pub(crate) fn name(&self) -> (&str, Span) {
+    pub(crate) fn name(&self) -> Option<(&str, Span)> {
         match &self.kind {
-            DeclaratorKind::Name { name, name_span } => (name, *name_span),
+            DeclaratorKind::Name { name, name_span } => Some((name, *name_span)),
             DeclaratorKind::Pointer(inner)
             | DeclaratorKind::Array { inner, .. }
             | DeclaratorKind::Function { inner, .. }
             | DeclaratorKind::Grouped(inner) => inner.name(),
+            DeclaratorKind::Abstract => None,
+        }
+    }
+
+    fn innermost_derived(&self) -> Option<&DeclaratorKind> {
+        match &self.kind {
+            DeclaratorKind::Name { .. } | DeclaratorKind::Abstract => None,
+            DeclaratorKind::Grouped(inner) => inner.innermost_derived(),
+            DeclaratorKind::Pointer(inner)
+            | DeclaratorKind::Array { inner, .. }
+            | DeclaratorKind::Function { inner, .. } => {
+                inner.innermost_derived().or(Some(&self.kind))
+            }
+        }
+    }
+
+    pub(crate) fn function_params(&self) -> Option<&[ParamDecl]> {
+        match self.innermost_derived() {
+            Some(DeclaratorKind::Function { params, .. }) => Some(params),
+            _ => None,
         }
     }
 }
@@ -426,6 +417,14 @@ pub enum DeclaratorKind {
         params: Vec<ParamDecl>,
     },
     Grouped(Box<Declarator>),
+    Abstract,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageClass {
+    Typedef,
+    Static,
+    Extern,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,4 +432,5 @@ pub struct DeclarationGroup {
     pub base_ty: ParsedType,
     pub spec_span: Span,
     pub declarators: Vec<InitDeclarator>,
+    pub storage_class: Option<StorageClass>,
 }

@@ -155,25 +155,40 @@ fn binary_expression_preserves_operator_span() {
     assert_eq!(op_span.end, plus + 1);
 }
 
+fn function_parts(declarator: &Declarator) -> (&Declarator, &[ParamDecl]) {
+    let DeclaratorKind::Function { inner, params } = &declarator.kind else {
+        panic!("expected function declarator");
+    };
+    (inner, params)
+}
+
+fn prototype(program: &rivet::ast::Program) -> &[ParamDecl] {
+    assert_eq!(program.declarations.len(), 2);
+    let ExternalDecl::Declaration(group) = &program.declarations[0] else {
+        panic!("expected function prototype");
+    };
+    assert_eq!(group.base_ty, ParsedType::Int);
+    assert_eq!(group.declarators.len(), 1);
+    let (inner, params) = function_parts(&group.declarators[0].declarator);
+    assert_name(inner, "helper");
+    params
+}
+
 #[test]
 fn parameter_name_spans_are_preserved() {
     let source = "int add(int x, char y) { return x; }";
     let program = parse_source(source);
-    let params = &first_function(&program).params;
+    let (_, params) = function_parts(&first_function(&program).declarator);
     let x_start = source.find('x').expect("source should contain x");
     let y_start = source.find('y').expect("source should contain y");
 
-    assert_eq!(params[0].name.as_deref(), Some("x"));
-    assert_eq!(
-        params[0].name_span,
-        Some(common::span_from(x_start, x_start + 1))
-    );
-
-    assert_eq!(params[1].name.as_deref(), Some("y"));
-    assert_eq!(
-        params[1].name_span,
-        Some(common::span_from(y_start, y_start + 1))
-    );
+    for (param, expected, start) in [(&params[0], "x", x_start), (&params[1], "y", y_start)] {
+        assert_name(&param.declarator, expected);
+        let DeclaratorKind::Name { name_span, .. } = param.declarator.kind else {
+            unreachable!()
+        };
+        assert_eq!(name_span, common::span_from(start, start + 1));
+    }
 }
 
 #[test]
@@ -181,8 +196,11 @@ fn parses_basic_main_function() {
     let program = parse_source("int main() { return 42; }");
 
     assert_eq!(functions(&program).len(), 1);
-    assert_eq!(first_function(&program).return_type, ParsedType::Int);
-    assert_eq!(first_function(&program).name, "main");
+    assert_eq!(first_function(&program).base_ty, ParsedType::Int);
+    assert_name(
+        function_parts(&first_function(&program).declarator).0,
+        "main",
+    );
     assert!(matches!(
         first_function(&program).body[0],
         Statement::Return {
@@ -196,72 +214,48 @@ fn parses_basic_main_function() {
 #[test]
 fn parses_function_prototype_with_unnamed_parameter() {
     let program = parse_source("int helper(int); int main() { return helper(3); }");
-
-    assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::FunctionDecl(function) = &program.declarations[0] else {
-        panic!("expected function declaration");
-    };
-
-    assert_eq!(function.return_type, ParsedType::Int);
-    assert_eq!(function.name, "helper");
-    assert_eq!(function.params.len(), 1);
-    assert_eq!(function.params[0].ty, ParsedType::Int);
-    assert_eq!(function.params[0].name, None);
-    assert_eq!(function.params[0].name_span, None);
+    let params = prototype(&program);
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].base_ty, ParsedType::Int);
+    assert_eq!(params[0].declarator.kind, DeclaratorKind::Abstract);
 }
 
 // C23: 6.7.7.4/prototypes
 #[test]
 fn parses_function_prototype_with_unnamed_pointer_parameter() {
     let program = parse_source("int helper(int *, char **); int main() { return 0; }");
-
-    assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::FunctionDecl(function) = &program.declarations[0] else {
-        panic!("expected function declaration");
-    };
-
-    assert_eq!(function.name, "helper");
-    assert_eq!(function.params.len(), 2);
+    let params = prototype(&program);
+    assert_eq!(params.len(), 2);
+    assert_eq!(params[0].base_ty, ParsedType::Int);
     assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::Int))
+        pointer_inner(&params[0].declarator).kind,
+        DeclaratorKind::Abstract
     );
-    assert_eq!(function.params[0].name, None);
-    assert_eq!(function.params[0].name_span, None);
+    assert_eq!(params[1].base_ty, ParsedType::Char);
     assert_eq!(
-        function.params[1].ty,
-        ParsedType::Pointer(Box::new(ParsedType::Pointer(Box::new(ParsedType::Char))))
+        pointer_inner(pointer_inner(&params[1].declarator)).kind,
+        DeclaratorKind::Abstract
     );
-    assert_eq!(function.params[1].name, None);
-    assert_eq!(function.params[1].name_span, None);
 }
 
 #[test]
 fn parses_void_parameter_list_as_no_parameters() {
     let program = parse_source("int helper(void); int main(void) { return helper(); }");
-
-    let ExternalDecl::FunctionDecl(function_decl) = &program.declarations[0] else {
-        panic!("expected function declaration");
-    };
-    assert_eq!(function_decl.name, "helper");
-    assert!(function_decl.params.is_empty());
-
-    let function_def = first_function(&program);
-    assert_eq!(function_def.name, "main");
-    assert!(function_def.params.is_empty());
+    assert!(prototype(&program).is_empty());
+    let (inner, params) = function_parts(&first_function(&program).declarator);
+    assert_name(inner, "main");
+    assert!(params.is_empty());
 }
 
 #[test]
 fn parses_void_pointer_parameter_as_object_parameter() {
     let program = parse_source("int has_pointer(void *p) { return p != 0; }");
     let function = first_function(&program);
+    let (_, params) = function_parts(&function.declarator);
 
-    assert_eq!(function.params.len(), 1);
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::Void))
-    );
-    assert_eq!(function.params[0].name.as_deref(), Some("p"));
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].base_ty, ParsedType::Void);
+    assert_pointer_name(&params[0].declarator, "p");
 }
 
 #[test]
@@ -269,13 +263,13 @@ fn parses_global_declaration_without_initializer() {
     let program = parse_source("int g; int main() { return 0; }");
 
     assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
 
-    assert_eq!(global.ty, ParsedType::Int);
-    assert_eq!(global.name, "g");
-    assert_eq!(global.init, None);
+    assert_eq!(global.base_ty, ParsedType::Int);
+    assert_name(&global.declarators[0].declarator, "g");
+    assert_eq!(global.declarators[0].initializer, None);
 }
 
 #[test]
@@ -283,14 +277,14 @@ fn parses_global_declaration_with_scalar_initializer() {
     let program = parse_source("int g = 3; int main() { return 0; }");
 
     assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
 
-    assert_eq!(global.ty, ParsedType::Int);
-    assert_eq!(global.name, "g");
+    assert_eq!(global.base_ty, ParsedType::Int);
+    assert_name(&global.declarators[0].declarator, "g");
     assert!(matches!(
-        global.init,
+        global.declarators[0].initializer,
         Some(Initializer::Expr(Expr::IntLiteral { value: 3, .. }))
     ));
 }
@@ -300,13 +294,13 @@ fn parses_pointer_global_declaration() {
     let program = parse_source("int *p; int main() { return 0; }");
 
     assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
 
-    assert_eq!(global.ty, ParsedType::Pointer(Box::new(ParsedType::Int)));
-    assert_eq!(global.name, "p");
-    assert_eq!(global.init, None);
+    assert_eq!(global.base_ty, ParsedType::Int);
+    assert_pointer_name(&global.declarators[0].declarator, "p");
+    assert_eq!(global.declarators[0].initializer, None);
 }
 
 #[test]
@@ -314,19 +308,16 @@ fn parses_array_global_declaration_with_initializer_list() {
     let program = parse_source("int arr[3] = {1, 2, 3}; int main() { return 0; }");
 
     assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
 
-    assert_eq!(
-        global.ty,
-        ParsedType::Array {
-            element: Box::new(ParsedType::Int),
-            len: Some(Box::new(array_bound(3, 8))),
-        }
+    assert_eq!(global.base_ty, ParsedType::Int);
+    assert_name(
+        array_inner(&global.declarators[0].declarator, Some(&array_bound(3, 8))),
+        "arr",
     );
-    assert_eq!(global.name, "arr");
-    let Some(Initializer::List(elements)) = &global.init else {
+    let Some(Initializer::List(elements)) = &global.declarators[0].initializer else {
         panic!("expected initializer list");
     };
     assert_eq!(elements.len(), 3);
@@ -421,18 +412,12 @@ fn parses_function_returning_binary_op() {
 #[test]
 fn parses_pointer_return_type() {
     let program = parse_source("int *id(int *p) { return p; }");
-    let function = &first_function(&program);
-
-    assert_eq!(
-        function.return_type,
-        ParsedType::Pointer(Box::new(ParsedType::Int))
-    );
-    assert_eq!(function.name, "id");
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::Int))
-    );
-    assert_eq!(function.params[0].name.as_deref(), Some("p"));
+    let function = first_function(&program);
+    assert_eq!(function.base_ty, ParsedType::Int);
+    let (inner, params) = function_parts(pointer_inner(&function.declarator));
+    assert_name(inner, "id");
+    assert_eq!(params[0].base_ty, ParsedType::Int);
+    assert_pointer_name(&params[0].declarator, "p");
 }
 
 #[test]
@@ -545,11 +530,12 @@ fn parses_char_literals_as_int_literals() {
 fn parses_function_parameters_and_argument_lists() {
     let program = parse_source("int add(int x, char y) { return add(x, y); }");
     let function = &first_function(&program);
+    let (_, params) = function_parts(&function.declarator);
 
-    assert_eq!(function.params[0].ty, ParsedType::Int);
-    assert_eq!(function.params[0].name.as_deref(), Some("x"));
-    assert_eq!(function.params[1].ty, ParsedType::Char);
-    assert_eq!(function.params[1].name.as_deref(), Some("y"));
+    assert_eq!(params[0].base_ty, ParsedType::Int);
+    assert_name(&params[0].declarator, "x");
+    assert_eq!(params[1].base_ty, ParsedType::Char);
+    assert_name(&params[1].declarator, "y");
 
     let Statement::Return {
         expr: Some(Expr::Call { callee, args, .. }),
@@ -1066,10 +1052,9 @@ fn parses_pointer_parameter_and_dereference_expression() {
     let program = parse_source("int first(char *buf) { return *buf; }");
 
     let function = &first_function(&program);
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::Char))
-    );
+    let (_, params) = function_parts(&function.declarator);
+    assert_eq!(params[0].base_ty, ParsedType::Char);
+    assert_pointer_name(&params[0].declarator, "buf");
 
     let expr = return_expr(&function.body[0]);
 
@@ -1216,16 +1201,20 @@ fn parses_parenthesized_function_pointer_declaration() {
         params.as_slice(),
         &[
             ParamDecl {
-                ty: ParsedType::Int,
-                ty_span: common::span_from(23, 26),
-                name: None,
-                name_span: None
+                base_ty: ParsedType::Int,
+                spec_span: common::span_from(23, 26),
+                declarator: Declarator {
+                    kind: DeclaratorKind::Abstract
+                }
             },
             ParamDecl {
-                ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
-                ty_span: common::span_from(28, 32),
-                name: None,
-                name_span: None
+                base_ty: ParsedType::Char,
+                spec_span: common::span_from(28, 32),
+                declarator: Declarator {
+                    kind: DeclaratorKind::Pointer(Box::new(Declarator {
+                        kind: DeclaratorKind::Abstract
+                    }))
+                }
             },
         ]
     );
@@ -1295,14 +1284,12 @@ fn parses_const_arg() {
     let program = parse_source("unsigned long f(const unsigned char *buf) { return buf[0];}");
 
     let function = &first_function(&program);
-    assert_eq!(function.return_type, ParsedType::UnsignedLong);
-    assert_eq!(function.name, "f");
-    assert_eq!(function.params.len(), 1);
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::UnsignedChar))
-    );
-    assert_eq!(function.params[0].name.as_deref(), Some("buf"));
+    let (_, params) = function_parts(&function.declarator);
+    assert_eq!(function.base_ty, ParsedType::UnsignedLong);
+    assert_name(function_parts(&function.declarator).0, "f");
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].base_ty, ParsedType::UnsignedChar);
+    assert_pointer_name(&params[0].declarator, "buf");
 }
 
 // C23: 6.7.4.1/const
@@ -1312,14 +1299,12 @@ fn parses_const_decl() {
         parse_source("unsigned long f(unsigned char *buf) { const int x = 4; return x; }");
 
     let function = &first_function(&program);
-    assert_eq!(function.return_type, ParsedType::UnsignedLong);
-    assert_eq!(function.name, "f");
-    assert_eq!(function.params.len(), 1);
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(ParsedType::UnsignedChar))
-    );
-    assert_eq!(function.params[0].name.as_deref(), Some("buf"));
+    let (_, params) = function_parts(&function.declarator);
+    assert_eq!(function.base_ty, ParsedType::UnsignedLong);
+    assert_name(function_parts(&function.declarator).0, "f");
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].base_ty, ParsedType::UnsignedChar);
+    assert_pointer_name(&params[0].declarator, "buf");
 }
 
 // C23: 6.5.5/scalar, 6.7.8/abstract
@@ -1541,20 +1526,25 @@ fn parses_typedef_declarations() {
 
     assert_eq!(program.declarations.len(), 3);
 
-    let ExternalDecl::Typedef(first) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(first) = &program.declarations[0] else {
         panic!("expected first declaration to be typedef");
     };
+    assert_eq!(first.storage_class, Some(rivet::ast::StorageClass::Typedef));
     assert_eq!(first.base_ty, ParsedType::UnsignedLong);
     assert_name(&first.declarators[0].declarator, "uLong");
 
-    let ExternalDecl::Typedef(second) = &program.declarations[1] else {
+    let ExternalDecl::Declaration(second) = &program.declarations[1] else {
         panic!("expected second declaration to be typedef");
     };
+    assert_eq!(
+        second.storage_class,
+        Some(rivet::ast::StorageClass::Typedef)
+    );
     assert_eq!(second.base_ty, ParsedType::UnsignedChar);
     assert_pointer_name(&second.declarators[0].declarator, "BytefPtr");
 
     let function = first_function(&program);
-    assert_eq!(function.name, "main");
+    assert_name(function_parts(&function.declarator).0, "main");
 }
 
 // C23: 6.7.9/aliases
@@ -1563,16 +1553,17 @@ fn parses_multiple_typedef_declarators() {
     let program = parse_source("typedef unsigned long uLong, *uLongp;\nint main() { return 0; }");
 
     assert_eq!(program.declarations.len(), 2);
-    let ExternalDecl::Typedef(group) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(group) = &program.declarations[0] else {
         panic!("expected a typedef group");
     };
+    assert_eq!(group.storage_class, Some(rivet::ast::StorageClass::Typedef));
     assert_eq!(group.base_ty, ParsedType::UnsignedLong);
     assert_eq!(group.declarators.len(), 2);
     assert_name(&group.declarators[0].declarator, "uLong");
     assert_pointer_name(&group.declarators[1].declarator, "uLongp");
 
     let function = first_function(&program);
-    assert_eq!(function.name, "main");
+    assert_name(function_parts(&function.declarator).0, "main");
 }
 
 #[test]
@@ -1581,9 +1572,13 @@ fn parses_function_pointer_typedef() {
 
     assert_eq!(program.declarations.len(), 2);
 
-    let ExternalDecl::Typedef(typedef) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(typedef) = &program.declarations[0] else {
         panic!("expected typedef declaration");
     };
+    assert_eq!(
+        typedef.storage_class,
+        Some(rivet::ast::StorageClass::Typedef)
+    );
     assert_eq!(typedef.base_ty, ParsedType::Int);
     let DeclaratorKind::Function { inner, params } = &typedef.declarators[0].declarator.kind else {
         panic!("expected a function declarator");
@@ -1596,22 +1591,29 @@ fn parses_function_pointer_typedef() {
         params.as_slice(),
         &[
             ParamDecl {
-                ty: ParsedType::Int,
-                ty_span: common::span_from(23, 26),
-                name: None,
-                name_span: None
+                base_ty: ParsedType::Int,
+                spec_span: common::span_from(23, 26),
+                declarator: Declarator {
+                    kind: DeclaratorKind::Abstract
+                }
             },
             ParamDecl {
-                ty: ParsedType::Pointer(Box::new(ParsedType::Char)),
-                ty_span: common::span_from(28, 32),
-                name: Some("buf".to_owned()),
-                name_span: Some(common::span_from(34, 37))
+                base_ty: ParsedType::Char,
+                spec_span: common::span_from(28, 32),
+                declarator: Declarator {
+                    kind: DeclaratorKind::Pointer(Box::new(Declarator {
+                        kind: DeclaratorKind::Name {
+                            name: "buf".to_owned(),
+                            name_span: common::span_from(34, 37)
+                        }
+                    }))
+                }
             },
         ]
     );
 
     let function = first_function(&program);
-    assert_eq!(function.name, "main");
+    assert_name(function_parts(&function.declarator).0, "main");
 }
 
 fn assert_int_x_char_y_fields(fields: &[DeclarationGroup]) {
@@ -1630,13 +1632,13 @@ fn assert_int_x_char_y_fields(fields: &[DeclarationGroup]) {
 #[test]
 fn comma_separated_struct_fields_share_one_declaration_group() {
     let program = parse_source("struct Box { struct { int x; } a, *p; };");
-    let ExternalDecl::TypeDecl {
-        ty: ParsedType::Struct {
+    let ExternalDecl::Declaration(DeclarationGroup {
+        base_ty: ParsedType::Struct {
             fields: Some(fields),
             ..
         },
         ..
-    } = &program.declarations[0]
+    }) = &program.declarations[0]
     else {
         panic!("expected complete struct declaration");
     };
@@ -1670,9 +1672,13 @@ fn tag_declaration_alone_does_not_supply_a_struct_field() {
 fn parses_anonymous_struct_typedef() {
     let program = parse_source("typedef struct { int x; char y; } Pair;\nint main() { return 0; }");
 
-    let ExternalDecl::Typedef(typedef) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(typedef) = &program.declarations[0] else {
         panic!("expected typedef declaration");
     };
+    assert_eq!(
+        typedef.storage_class,
+        Some(rivet::ast::StorageClass::Typedef)
+    );
     assert_name(&typedef.declarators[0].declarator, "Pair");
 
     let ParsedType::Struct {
@@ -1689,9 +1695,13 @@ fn parses_anonymous_struct_typedef() {
 fn parses_opaque_tagged_struct_typedef() {
     let program = parse_source("typedef struct FILE FILE;\nint main() { return 0; }");
 
-    let ExternalDecl::Typedef(typedef) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(typedef) = &program.declarations[0] else {
         panic!("expected typedef declaration");
     };
+    assert_eq!(
+        typedef.storage_class,
+        Some(rivet::ast::StorageClass::Typedef)
+    );
 
     assert_name(&typedef.declarators[0].declarator, "FILE");
     assert_eq!(
@@ -1707,7 +1717,8 @@ fn parses_opaque_tagged_struct_typedef() {
 fn parses_standalone_opaque_struct_tag_declaration() {
     let program = parse_source("struct FILE;\nint main() { return 0; }");
 
-    let ExternalDecl::TypeDecl { ty, .. } = &program.declarations[0] else {
+    let ExternalDecl::Declaration(DeclarationGroup { base_ty: ty, .. }) = &program.declarations[0]
+    else {
         panic!("expected type declaration");
     };
 
@@ -1740,7 +1751,8 @@ fn parses_local_anonymous_struct_object() {
 fn parses_standalone_complete_struct_tag_definition() {
     let program = parse_source("struct Point { int x; char y; };\nint main() { return 0; }");
 
-    let ExternalDecl::TypeDecl { ty, .. } = &program.declarations[0] else {
+    let ExternalDecl::Declaration(DeclarationGroup { base_ty: ty, .. }) = &program.declarations[0]
+    else {
         panic!("expected type declaration");
     };
 
@@ -1775,15 +1787,15 @@ fn parses_pointer_to_opaque_tagged_struct() {
 fn parses_complete_tagged_struct_object() {
     let program = parse_source("struct Point { int x; char y; } point;\nint main() { return 0; }");
 
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
 
-    assert_eq!(global.name, "point");
+    assert_name(&global.declarators[0].declarator, "point");
     let ParsedType::Struct {
         name: Some(name),
         fields: Some(fields),
-    } = &global.ty
+    } = &global.base_ty
     else {
         panic!("expected complete tagged struct type");
     };
@@ -1880,12 +1892,11 @@ fn parses_typedef_names_as_types() {
     );
 
     let function = first_function(&program);
-    assert_eq!(function.return_type, typedef_name("uLong", 58));
-    assert_eq!(function.name, "f");
-    assert_eq!(
-        function.params[0].ty,
-        ParsedType::Pointer(Box::new(typedef_name("Bytef", 72)))
-    );
+    let (_, params) = function_parts(&function.declarator);
+    assert_eq!(function.base_ty, typedef_name("uLong", 58));
+    assert_name(function_parts(&function.declarator).0, "f");
+    assert_eq!(params[0].base_ty, typedef_name("Bytef", 72));
+    assert_pointer_name(&params[0].declarator, "buf");
 }
 
 #[test]
@@ -1946,8 +1957,9 @@ fn object_declaration_shadows_typedef_name() {
 fn parameter_name_shadows_typedef_name_in_function_body() {
     let program = parse_source("typedef int T; int main(int T) { return T; }");
     let function = first_function(&program);
+    let (_, params) = function_parts(&function.declarator);
 
-    assert_eq!(function.params[0].name.as_deref(), Some("T"));
+    assert_name(&params[0].declarator, "T");
     assert!(matches!(
         return_expr(&function.body[0]),
         Expr::Variable { name, .. } if name == "T"
@@ -1979,15 +1991,15 @@ fn rejects_duplicate_typedef_names() {
 fn parses_anonymous_enum_object() {
     let program = parse_source("enum { A, B = 4, C, } value;\nint main() { return 0; }");
 
-    let ExternalDecl::Global(global) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[0] else {
         panic!("expected global declaration");
     };
-    assert_eq!(global.name, "value");
+    assert_name(&global.declarators[0].declarator, "value");
 
     let ParsedType::Enum {
         name: None,
         enumerators: Some(enumerators),
-    } = &global.ty
+    } = &global.base_ty
     else {
         panic!("expected anonymous enum type");
     };
@@ -2011,13 +2023,13 @@ fn parses_named_enum_definition_and_reference() {
         "enum Mode { Auto, Always = 3 } first;\nenum Mode second;\nint main() { return 0; }",
     );
 
-    let ExternalDecl::Global(first) = &program.declarations[0] else {
+    let ExternalDecl::Declaration(first) = &program.declarations[0] else {
         panic!("expected first global declaration");
     };
     let ParsedType::Enum {
         name: Some(name),
         enumerators: Some(enumerators),
-    } = &first.ty
+    } = &first.base_ty
     else {
         panic!("expected complete named enum type");
     };
@@ -2026,11 +2038,11 @@ fn parses_named_enum_definition_and_reference() {
     assert_eq!(enumerators[0].name, "Auto");
     assert_eq!(enumerators[1].name, "Always");
 
-    let ExternalDecl::Global(second) = &program.declarations[1] else {
+    let ExternalDecl::Declaration(second) = &program.declarations[1] else {
         panic!("expected second global declaration");
     };
     assert_eq!(
-        second.ty,
+        second.base_ty,
         ParsedType::Enum {
             name: Some("Mode".to_string()),
             enumerators: None,
@@ -2044,7 +2056,8 @@ fn parses_standalone_enum_definition() {
     let program =
         parse_source("enum Mode { Auto, Always = 3 };\nenum Mode value;\nint main() { return 0; }");
 
-    let ExternalDecl::TypeDecl { ty, .. } = &program.declarations[0] else {
+    let ExternalDecl::Declaration(DeclarationGroup { base_ty: ty, .. }) = &program.declarations[0]
+    else {
         panic!("expected standalone enum type declaration");
     };
     let ParsedType::Enum {
@@ -2059,11 +2072,11 @@ fn parses_standalone_enum_definition() {
     assert_eq!(enumerators[0].name, "Auto");
     assert_eq!(enumerators[1].name, "Always");
 
-    let ExternalDecl::Global(global) = &program.declarations[1] else {
+    let ExternalDecl::Declaration(global) = &program.declarations[1] else {
         panic!("expected global declaration using enum tag");
     };
     assert_eq!(
-        global.ty,
+        global.base_ty,
         ParsedType::Enum {
             name: Some("Mode".to_string()),
             enumerators: None,
@@ -2216,4 +2229,34 @@ fn bare_signedness_specifiers_select_the_corresponding_int_type() {
         let decl = only_statement(&format!("int main(void) {{ {spec} x; }}"));
         assert_eq!(single_decl(&decl).base_ty, expected, "{spec}");
     }
+}
+
+#[test]
+fn parses_function_definition_with_parenthesized_name() {
+    let program = parse_source("int (main)(void) { return 0; }");
+    assert_name(
+        grouped_inner(function_parts(&first_function(&program).declarator).0),
+        "main",
+    );
+}
+
+#[test]
+fn rejects_abstract_declarators_in_local_declarations() {
+    for source in [
+        "int main(void) { int [3]; }",
+        "int main(void) { int *, x; }",
+        "int main(void) { int (*)(int); }",
+    ] {
+        let err = parse_source_err(source);
+        assert_eq!(err.message, "expected declarator", "{source}");
+    }
+}
+
+#[test]
+fn global_typedef_conflicts_with_a_later_function_declaration() {
+    let source = "typedef int Count; int Count(void); int main(void) { return 0; }";
+    let err = parse_source_err(source);
+    let start = source.rfind("Count").unwrap();
+    assert_eq!(err.message, "duplicate ordinary identifier 'Count'");
+    assert_eq!(err.span, common::span_from(start, start + "Count".len()));
 }

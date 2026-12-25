@@ -1,4 +1,4 @@
-use crate::ast::{BinaryOp, Linkage, MemberAccessKind, UnaryOp};
+use crate::ast::{BinaryOp, MemberAccessKind, UnaryOp};
 use crate::source::Span;
 use crate::types::{Type, TypeTable};
 
@@ -261,4 +261,10 @@ pub struct GlobalId(pub usize);
 pub enum ObjectId {
     Local(LocalId),
     Global(GlobalId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Linkage {
+    External,
+    Internal,
 }

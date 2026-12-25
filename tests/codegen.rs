@@ -1,10 +1,13 @@
 mod common;
 
-use common::{call_expr, decl, param, param_with_span, program_with_functions, return_stmt, span};
+use common::{
+    call_expr, decl, function_def, global_decl, param, param_with_span, program_with_functions,
+    return_stmt, span,
+};
 use rivet::ast::ParsedType;
 use rivet::ast::{
-    BinaryOp, Expr, ExternalDecl, FunctionDef, GlobalDecl, Initializer, IntLiteralBase,
-    IntLiteralSuffix, Program, Statement, UnaryOp,
+    BinaryOp, Expr, ExternalDecl, FunctionDef, Initializer, IntLiteralBase, IntLiteralSuffix,
+    Program, Statement, UnaryOp,
 };
 use rivet::codegen::{CodegenTarget, generate};
 use rivet::lexer::lex;
@@ -34,29 +37,18 @@ fn generate_with_codegen(program: &Program) -> String {
 }
 
 fn empty_main_function() -> FunctionDef {
-    FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![return_stmt(Expr::IntLiteral {
+    function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![return_stmt(Expr::IntLiteral {
             value: 0,
             suffix: IntLiteralSuffix::None,
             base: IntLiteralBase::Decimal,
             span: span(),
         })],
-    }
-}
-
-fn global_decl(name: &str, ty: ParsedType, init: Option<Initializer>) -> GlobalDecl {
-    GlobalDecl {
-        linkage: rivet::ast::Linkage::External,
-        ty,
-        name: name.to_string(),
-        name_span: span(),
-        init,
-    }
+    )
 }
 
 const fn int_literal(value: u64) -> Expr {
@@ -69,13 +61,12 @@ const fn int_literal(value: u64) -> Expr {
 }
 
 fn add_function() -> FunctionDef {
-    FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "add".to_string(),
-        params: vec![param("x"), param("y")],
-        body: vec![return_stmt(Expr::Binary {
+    function_def(
+        ParsedType::Int,
+        "add",
+        span(),
+        vec![param("x"), param("y")],
+        vec![return_stmt(Expr::Binary {
             op: BinaryOp::Add,
             op_span: span(),
             left: Box::new(Expr::Variable {
@@ -87,54 +78,51 @@ fn add_function() -> FunctionDef {
                 span: span(),
             }),
         })],
-    }
+    )
 }
 
 fn right_function() -> FunctionDef {
-    FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "right".to_string(),
-        params: vec![],
-        body: vec![return_stmt(Expr::IntLiteral {
+    function_def(
+        ParsedType::Int,
+        "right",
+        span(),
+        vec![],
+        vec![return_stmt(Expr::IntLiteral {
             value: 1,
             suffix: IntLiteralSuffix::None,
             base: IntLiteralBase::Decimal,
             span: span(),
         })],
-    }
+    )
 }
 
 #[test]
 fn generates_multiple_functions() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "helper".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        function_def(
+            ParsedType::Int,
+            "helper",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 3,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 0,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -160,13 +148,12 @@ fn omits_global_directive_for_static_function() {
 #[test]
 fn resets_local_offsets_between_functions() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "first".to_string(),
-            params: vec![],
-            body: vec![
+        function_def(
+            ParsedType::Int,
+            "first",
+            span(),
+            vec![],
+            vec![
                 decl(
                     ParsedType::Int,
                     "x",
@@ -182,14 +169,13 @@ fn resets_local_offsets_between_functions() {
                     span: span(),
                 }),
             ],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![
                 decl(
                     ParsedType::Int,
                     "x",
@@ -205,7 +191,7 @@ fn resets_local_offsets_between_functions() {
                     span: span(),
                 }),
             ],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -219,26 +205,24 @@ fn resets_local_offsets_between_functions() {
 #[test]
 fn computes_frame_layout_per_function() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "helper".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        function_def(
+            ParsedType::Int,
+            "helper",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 1,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![
                 decl(
                     ParsedType::Int,
                     "a",
@@ -274,7 +258,7 @@ fn computes_frame_layout_per_function() {
                     span: span(),
                 }),
             ],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -287,27 +271,25 @@ fn computes_frame_layout_per_function() {
 #[test]
 fn generates_zero_argument_function_call() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "helper".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        function_def(
+            ParsedType::Int,
+            "helper",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 3,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(call_expr("helper", vec![]))],
-        },
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(call_expr("helper", vec![]))],
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -319,26 +301,24 @@ fn generates_zero_argument_function_call() {
 #[test]
 fn uses_call_result_as_expression_operand() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "helper".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        function_def(
+            ParsedType::Int,
+            "helper",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 3,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::Binary {
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::Binary {
                 op: BinaryOp::Add,
                 op_span: span(),
                 left: Box::new(call_expr("helper", vec![])),
@@ -349,7 +329,7 @@ fn uses_call_result_as_expression_operand() {
                     span: span(),
                 }),
             })],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -361,17 +341,16 @@ fn uses_call_result_as_expression_operand() {
 #[test]
 fn stores_single_parameter_in_function_frame() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "id".to_string(),
-            params: vec![param("x")],
-            body: vec![return_stmt(Expr::Variable {
+        function_def(
+            ParsedType::Int,
+            "id",
+            span(),
+            vec![param("x")],
+            vec![return_stmt(Expr::Variable {
                 name: "x".to_string(),
                 span: span(),
             })],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -399,13 +378,12 @@ fn stores_multiple_parameters_in_function_frame() {
 fn generates_function_call_with_arguments() {
     let program = program_with_functions(vec![
         add_function(),
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(call_expr(
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(call_expr(
                 "add",
                 vec![
                     Expr::IntLiteral {
@@ -422,7 +400,7 @@ fn generates_function_call_with_arguments() {
                     },
                 ],
             ))],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -436,13 +414,12 @@ fn generates_function_call_with_arguments() {
 fn generates_function_call_with_expression_arguments() {
     let program = program_with_functions(vec![
         add_function(),
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(call_expr(
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(call_expr(
                 "add",
                 vec![
                     Expr::Binary {
@@ -479,7 +456,7 @@ fn generates_function_call_with_expression_arguments() {
                     },
                 ],
             ))],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -524,13 +501,12 @@ fn generates_indirect_call_for_explicitly_dereferenced_function_pointer_call() {
 // C23: 6.8.4/expression
 #[test]
 fn emits_nothing_for_empty_statement() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::Empty,
             return_stmt(Expr::IntLiteral {
                 value: 7,
@@ -539,7 +515,7 @@ fn emits_nothing_for_empty_statement() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_with_codegen(&program);
 
@@ -553,26 +529,24 @@ fn emits_nothing_for_empty_statement() {
 #[test]
 fn emits_expression_statement_and_discards_result() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "helper".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::IntLiteral {
+        function_def(
+            ParsedType::Int,
+            "helper",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::IntLiteral {
                 value: 3,
                 suffix: IntLiteralSuffix::None,
                 base: IntLiteralBase::Decimal,
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![
                 Statement::ExprStatement(call_expr("helper", vec![])),
                 return_stmt(Expr::IntLiteral {
                     value: 7,
@@ -581,7 +555,7 @@ fn emits_expression_statement_and_discards_result() {
                     span: span(),
                 }),
             ],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -592,19 +566,18 @@ fn emits_expression_statement_and_discards_result() {
 
 #[test]
 fn generates_return_jump_to_shared_epilogue() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![return_stmt(Expr::IntLiteral {
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![return_stmt(Expr::IntLiteral {
             value: 42,
             suffix: IntLiteralSuffix::None,
             base: IntLiteralBase::Decimal,
             span: span(),
         })],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -616,13 +589,12 @@ fn generates_return_jump_to_shared_epilogue() {
 fn generates_logical_and_with_short_circuit_branch() {
     let program = program_with_functions(vec![
         right_function(),
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::Binary {
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::Binary {
                 op: BinaryOp::LogicalAnd,
                 op_span: span(),
                 left: Box::new(Expr::IntLiteral {
@@ -633,7 +605,7 @@ fn generates_logical_and_with_short_circuit_branch() {
                 }),
                 right: Box::new(call_expr("right", vec![])),
             })],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -653,13 +625,12 @@ fn generates_logical_and_with_short_circuit_branch() {
 fn generates_logical_or_with_short_circuit_branch() {
     let program = program_with_functions(vec![
         right_function(),
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(Expr::Binary {
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(Expr::Binary {
                 op: BinaryOp::LogicalOr,
                 op_span: span(),
                 left: Box::new(Expr::IntLiteral {
@@ -670,7 +641,7 @@ fn generates_logical_or_with_short_circuit_branch() {
                 }),
                 right: Box::new(call_expr("right", vec![])),
             })],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -687,13 +658,12 @@ fn generates_logical_or_with_short_circuit_branch() {
 
 #[test]
 fn generates_single_local_variable() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -709,7 +679,7 @@ fn generates_single_local_variable() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_with_codegen(&program);
 
@@ -721,13 +691,12 @@ fn generates_single_local_variable() {
 
 #[test]
 fn generates_local_variable_without_initializer() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Int, "x", None),
             Statement::ExprStatement(Expr::Assign {
                 op_span: span(),
@@ -747,7 +716,7 @@ fn generates_local_variable_without_initializer() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_with_codegen(&program);
 
@@ -762,7 +731,7 @@ fn generates_local_variable_without_initializer() {
 fn generates_initialized_int_global() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "g",
                 ParsedType::Int,
                 Some(Initializer::Expr(int_literal(3))),
@@ -799,7 +768,7 @@ fn omits_global_directive_for_static_global() {
 fn generates_zero_initialized_int_global() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl("g", ParsedType::Int, None)),
+            ExternalDecl::Declaration(global_decl("g", ParsedType::Int, None)),
             ExternalDecl::FunctionDef(empty_main_function()),
         ],
         eof_span: span(),
@@ -816,7 +785,7 @@ fn generates_zero_initialized_int_global() {
 fn generates_char_global() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "c",
                 ParsedType::Char,
                 Some(Initializer::Expr(int_literal(7))),
@@ -838,22 +807,21 @@ fn generates_char_global() {
 fn generates_load_from_int_global() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "g",
                 ParsedType::Int,
                 Some(Initializer::Expr(int_literal(3))),
             )),
-            ExternalDecl::FunctionDef(FunctionDef {
-                linkage: rivet::ast::Linkage::External,
-                return_type: ParsedType::Int,
-                name_span: span(),
-                name: "main".to_string(),
-                params: vec![],
-                body: vec![return_stmt(Expr::Variable {
+            ExternalDecl::FunctionDef(function_def(
+                ParsedType::Int,
+                "main",
+                span(),
+                vec![],
+                vec![return_stmt(Expr::Variable {
                     name: "g".to_string(),
                     span: span(),
                 })],
-            }),
+            )),
         ],
         eof_span: span(),
     };
@@ -868,14 +836,13 @@ fn generates_load_from_int_global() {
 fn generates_store_to_int_global() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl("g", ParsedType::Int, None)),
-            ExternalDecl::FunctionDef(FunctionDef {
-                linkage: rivet::ast::Linkage::External,
-                return_type: ParsedType::Int,
-                name_span: span(),
-                name: "main".to_string(),
-                params: vec![],
-                body: vec![
+            ExternalDecl::Declaration(global_decl("g", ParsedType::Int, None)),
+            ExternalDecl::FunctionDef(function_def(
+                ParsedType::Int,
+                "main",
+                span(),
+                vec![],
+                vec![
                     Statement::ExprStatement(Expr::Assign {
                         op_span: span(),
                         target: Box::new(Expr::Variable {
@@ -889,7 +856,7 @@ fn generates_store_to_int_global() {
                         span: span(),
                     }),
                 ],
-            }),
+            )),
         ],
         eof_span: span(),
     };
@@ -907,7 +874,7 @@ fn generates_store_to_int_global() {
 fn generates_zero_initialized_int_global_array() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "nums",
                 ParsedType::Array {
                     element: Box::new(ParsedType::Int),
@@ -932,7 +899,7 @@ fn generates_zero_initialized_int_global_array() {
 fn generates_partially_initialized_int_global_array() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "nums",
                 ParsedType::Array {
                     element: Box::new(ParsedType::Int),
@@ -968,7 +935,7 @@ fn fully_initialized_global_array_omits_zero_fill() {
 fn generates_char_global_array() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "buf",
                 ParsedType::Array {
                     element: Box::new(ParsedType::Char),
@@ -1005,13 +972,12 @@ fn generates_string_literal_data_and_address() {
 
 #[test]
 fn array_local_reserves_full_frame_slot_and_aligns_next_local() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Array {
                     element: Box::new(ParsedType::Char),
@@ -1035,7 +1001,7 @@ fn array_local_reserves_full_frame_slot_and_aligns_next_local() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1046,13 +1012,12 @@ fn array_local_reserves_full_frame_slot_and_aligns_next_local() {
 
 #[test]
 fn generates_array_initializer_element_stores() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Array {
                     element: Box::new(ParsedType::Char),
@@ -1108,7 +1073,7 @@ fn generates_array_initializer_element_stores() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1122,13 +1087,12 @@ fn generates_array_initializer_element_stores() {
 // C23: 6.7.11p22/tail
 #[test]
 fn generates_zero_stores_for_empty_array_initializer_list() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Array {
                     element: Box::new(ParsedType::Char),
@@ -1152,7 +1116,7 @@ fn generates_zero_stores_for_empty_array_initializer_list() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1164,13 +1128,12 @@ fn generates_zero_stores_for_empty_array_initializer_list() {
 
 #[test]
 fn narrows_char_local_initializer() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Char,
                 "c",
@@ -1186,7 +1149,7 @@ fn narrows_char_local_initializer() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1195,13 +1158,12 @@ fn narrows_char_local_initializer() {
 
 #[test]
 fn loads_char_local_with_unsigned_byte_load() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Char,
                 "c",
@@ -1217,7 +1179,7 @@ fn loads_char_local_with_unsigned_byte_load() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1226,13 +1188,12 @@ fn loads_char_local_with_unsigned_byte_load() {
 
 #[test]
 fn narrows_char_assignment_through_address() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Char, "c", None),
             Statement::ExprStatement(Expr::Assign {
                 op_span: span(),
@@ -1252,7 +1213,7 @@ fn narrows_char_assignment_through_address() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1263,13 +1224,12 @@ fn narrows_char_assignment_through_address() {
 
 #[test]
 fn generates_compound_assignment() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -1299,7 +1259,7 @@ fn generates_compound_assignment() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1310,13 +1270,12 @@ fn generates_compound_assignment() {
 
 #[test]
 fn generates_compound_assignment_expression_result() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -1342,7 +1301,7 @@ fn generates_compound_assignment_expression_result() {
                 }),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1353,13 +1312,12 @@ fn generates_compound_assignment_expression_result() {
 
 #[test]
 fn narrows_char_compound_assignment() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Char,
                 "c",
@@ -1389,7 +1347,7 @@ fn narrows_char_compound_assignment() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1400,19 +1358,18 @@ fn narrows_char_compound_assignment() {
 
 #[test]
 fn narrows_char_return_value() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Char,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![return_stmt(Expr::IntLiteral {
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Char,
+        "main",
+        span(),
+        vec![],
+        vec![return_stmt(Expr::IntLiteral {
             value: 300,
             suffix: IntLiteralSuffix::None,
             base: IntLiteralBase::Decimal,
             span: span(),
         })],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1422,24 +1379,22 @@ fn narrows_char_return_value() {
 #[test]
 fn narrows_char_parameter_on_function_entry() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "id".to_string(),
-            params: vec![param_with_span(ParsedType::Char, "x", span())],
-            body: vec![return_stmt(Expr::Variable {
+        function_def(
+            ParsedType::Int,
+            "id",
+            span(),
+            vec![param_with_span(ParsedType::Char, "x", span())],
+            vec![return_stmt(Expr::Variable {
                 name: "x".to_string(),
                 span: span(),
             })],
-        },
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "main".to_string(),
-            params: vec![],
-            body: vec![return_stmt(call_expr(
+        ),
+        function_def(
+            ParsedType::Int,
+            "main",
+            span(),
+            vec![],
+            vec![return_stmt(call_expr(
                 "id",
                 vec![Expr::IntLiteral {
                     value: 300,
@@ -1448,7 +1403,7 @@ fn narrows_char_parameter_on_function_entry() {
                     span: span(),
                 }],
             ))],
-        },
+        ),
     ]);
 
     let asm = generate_raw_with_codegen(&program);
@@ -1459,13 +1414,12 @@ fn narrows_char_parameter_on_function_entry() {
 
 #[test]
 fn narrows_char_increment_store() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Char,
                 "c",
@@ -1488,7 +1442,7 @@ fn narrows_char_increment_store() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1500,13 +1454,12 @@ fn narrows_char_increment_store() {
 // C23: 6.5.17.2/results
 #[test]
 fn generates_chained_assignment_expression_right_associative() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Int, "x", None),
             decl(ParsedType::Int, "y", None),
             Statement::ExprStatement(Expr::Assign {
@@ -1542,7 +1495,7 @@ fn generates_chained_assignment_expression_right_associative() {
                 }),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1553,13 +1506,12 @@ fn generates_chained_assignment_expression_right_associative() {
 
 #[test]
 fn generates_if_without_else() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::If {
                 cond: Expr::IntLiteral {
                     value: 1,
@@ -1582,7 +1534,7 @@ fn generates_if_without_else() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_with_codegen(&program);
 
@@ -1594,13 +1546,12 @@ fn generates_if_without_else() {
 
 #[test]
 fn generates_if_else() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![Statement::If {
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![Statement::If {
             cond: Expr::IntLiteral {
                 value: 0,
                 suffix: IntLiteralSuffix::None,
@@ -1620,7 +1571,7 @@ fn generates_if_else() {
                 span: span(),
             }))),
         }],
-    }]);
+    )]);
 
     let asm = generate_with_codegen(&program);
 
@@ -1633,13 +1584,12 @@ fn generates_if_else() {
 
 #[test]
 fn generates_while_loop() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -1684,7 +1634,7 @@ fn generates_while_loop() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1696,13 +1646,12 @@ fn generates_while_loop() {
 
 #[test]
 fn generates_break_jump_to_loop_end() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::While {
                 cond: Expr::IntLiteral {
                     value: 1,
@@ -1719,7 +1668,7 @@ fn generates_break_jump_to_loop_end() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1729,13 +1678,12 @@ fn generates_break_jump_to_loop_end() {
 
 #[test]
 fn generates_continue_jump_to_loop_start() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::While {
                 cond: Expr::IntLiteral {
                     value: 1,
@@ -1752,7 +1700,7 @@ fn generates_continue_jump_to_loop_start() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1766,13 +1714,12 @@ fn generates_continue_jump_to_loop_start() {
 // C23: 6.8.6.3/do
 #[test]
 fn generates_do_while_loop_with_body_before_condition() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -1817,7 +1764,7 @@ fn generates_do_while_loop_with_body_before_condition() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1834,13 +1781,12 @@ fn generates_do_while_loop_with_body_before_condition() {
 // C23: 6.8.7.3/continue
 #[test]
 fn generates_continue_in_do_while_to_condition() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::DoWhile {
                 body: Box::new(Statement::Block(vec![Statement::Continue { span: span() }])),
                 cond: Expr::IntLiteral {
@@ -1857,7 +1803,7 @@ fn generates_continue_in_do_while_to_condition() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1867,13 +1813,12 @@ fn generates_continue_in_do_while_to_condition() {
 
 #[test]
 fn counts_locals_inside_do_while_body_for_frame_size() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::DoWhile {
                 body: Box::new(Statement::Block(vec![
                     decl(
@@ -1921,7 +1866,7 @@ fn counts_locals_inside_do_while_body_for_frame_size() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1931,13 +1876,12 @@ fn counts_locals_inside_do_while_body_for_frame_size() {
 // C23: 6.8.7.4/break
 #[test]
 fn nested_loop_break_uses_inner_loop_end() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::While {
                 cond: Expr::IntLiteral {
                     value: 1,
@@ -1962,7 +1906,7 @@ fn nested_loop_break_uses_inner_loop_end() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -1971,13 +1915,12 @@ fn nested_loop_break_uses_inner_loop_end() {
 
 #[test]
 fn generates_for_loop_with_init_condition_and_post() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "i",
@@ -2044,7 +1987,7 @@ fn generates_for_loop_with_init_condition_and_post() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2058,13 +2001,12 @@ fn generates_for_loop_with_init_condition_and_post() {
 // C23: 6.8.6.4/for
 #[test]
 fn generates_for_loop_without_condition_as_unconditional_loop() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::For {
                 init: None,
                 cond: None,
@@ -2078,7 +2020,7 @@ fn generates_for_loop_without_condition_as_unconditional_loop() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2091,13 +2033,12 @@ fn generates_for_loop_without_condition_as_unconditional_loop() {
 // C23: 6.8.7.3/continue
 #[test]
 fn generates_continue_in_for_loop_to_post_clause() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "i",
@@ -2152,7 +2093,7 @@ fn generates_continue_in_for_loop_to_post_clause() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2162,13 +2103,12 @@ fn generates_continue_in_for_loop_to_post_clause() {
 
 #[test]
 fn counts_locals_inside_for_init_and_body_for_frame_size() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             Statement::For {
                 init: Some(Box::new(decl(
                     ParsedType::Int,
@@ -2236,7 +2176,7 @@ fn counts_locals_inside_for_init_and_body_for_frame_size() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2246,13 +2186,12 @@ fn counts_locals_inside_for_init_and_body_for_frame_size() {
 // C23: 6.8.6.1/scope
 #[test]
 fn for_init_scope_can_shadow_outer_local_without_replacing_it() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "i",
@@ -2316,7 +2255,7 @@ fn for_init_scope_can_shadow_outer_local_without_replacing_it() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2329,13 +2268,12 @@ fn for_init_scope_can_shadow_outer_local_without_replacing_it() {
 
 #[test]
 fn counts_locals_inside_while_body_for_frame_size() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(
                 ParsedType::Int,
                 "x",
@@ -2411,7 +2349,7 @@ fn counts_locals_inside_while_body_for_frame_size() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2421,17 +2359,16 @@ fn counts_locals_inside_while_body_for_frame_size() {
 #[test]
 fn loads_char_pointer_dereference_with_byte_load() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "first".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "first",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Char)),
                 "p",
                 span(),
             )],
-            body: vec![return_stmt(Expr::Unary {
+            vec![return_stmt(Expr::Unary {
                 op: UnaryOp::Dereference,
                 op_span: span(),
                 expr: Box::new(Expr::Variable {
@@ -2439,7 +2376,7 @@ fn loads_char_pointer_dereference_with_byte_load() {
                     span: span(),
                 }),
             })],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2452,17 +2389,16 @@ fn loads_char_pointer_dereference_with_byte_load() {
 #[test]
 fn loads_int_pointer_dereference_with_word_load() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "first".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "first",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Int)),
                 "p",
                 span(),
             )],
-            body: vec![return_stmt(Expr::Unary {
+            vec![return_stmt(Expr::Unary {
                 op: UnaryOp::Dereference,
                 op_span: span(),
                 expr: Box::new(Expr::Variable {
@@ -2470,7 +2406,7 @@ fn loads_int_pointer_dereference_with_word_load() {
                     span: span(),
                 }),
             })],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2482,17 +2418,16 @@ fn loads_int_pointer_dereference_with_word_load() {
 #[test]
 fn stores_through_int_pointer_dereference() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "store".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "store",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Int)),
                 "p",
                 span(),
             )],
-            body: vec![
+            vec![
                 Statement::ExprStatement(Expr::Assign {
                     target: Box::new(Expr::Unary {
                         op: UnaryOp::Dereference,
@@ -2517,7 +2452,7 @@ fn stores_through_int_pointer_dereference() {
                     span: span(),
                 }),
             ],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2531,17 +2466,16 @@ fn stores_through_int_pointer_dereference() {
 #[test]
 fn stores_through_char_pointer_dereference_with_byte_store() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "store_char".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "store_char",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Char)),
                 "p",
                 span(),
             )],
-            body: vec![
+            vec![
                 Statement::ExprStatement(Expr::Assign {
                     target: Box::new(Expr::Unary {
                         op: UnaryOp::Dereference,
@@ -2566,7 +2500,7 @@ fn stores_through_char_pointer_dereference_with_byte_store() {
                     span: span(),
                 }),
             ],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2581,17 +2515,16 @@ fn stores_through_char_pointer_dereference_with_byte_store() {
 #[test]
 fn generates_compound_assignment_through_pointer_dereference() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "add_to_pointed_value".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "add_to_pointed_value",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Int)),
                 "p",
                 span(),
             )],
-            body: vec![
+            vec![
                 Statement::ExprStatement(Expr::CompoundAssign {
                     target: Box::new(Expr::Unary {
                         op: UnaryOp::Dereference,
@@ -2617,7 +2550,7 @@ fn generates_compound_assignment_through_pointer_dereference() {
                     span: span(),
                 }),
             ],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2631,17 +2564,16 @@ fn generates_compound_assignment_through_pointer_dereference() {
 #[test]
 fn generates_postfix_increment_through_pointer_dereference() {
     let program = program_with_functions(vec![
-        FunctionDef {
-            linkage: rivet::ast::Linkage::External,
-            return_type: ParsedType::Int,
-            name_span: span(),
-            name: "increment_pointed_value".to_string(),
-            params: vec![param_with_span(
+        function_def(
+            ParsedType::Int,
+            "increment_pointed_value",
+            span(),
+            vec![param_with_span(
                 ParsedType::Pointer(Box::new(ParsedType::Int)),
                 "p",
                 span(),
             )],
-            body: vec![return_stmt(Expr::PostfixInc {
+            vec![return_stmt(Expr::PostfixInc {
                 expr: Box::new(Expr::Unary {
                     op: UnaryOp::Dereference,
                     op_span: span(),
@@ -2652,7 +2584,7 @@ fn generates_postfix_increment_through_pointer_dereference() {
                 }),
                 op_span: span(),
             })],
-        },
+        ),
         empty_main_function(),
     ]);
 
@@ -2666,13 +2598,12 @@ fn generates_postfix_increment_through_pointer_dereference() {
 // C23: 6.5.7/scaling
 #[test]
 fn scales_int_pointer_compound_assignment_by_pointee_size() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Pointer(Box::new(ParsedType::Int)), "p", None),
             Statement::ExprStatement(Expr::CompoundAssign {
                 target: Box::new(Expr::Variable {
@@ -2695,7 +2626,7 @@ fn scales_int_pointer_compound_assignment_by_pointee_size() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2706,13 +2637,12 @@ fn scales_int_pointer_compound_assignment_by_pointee_size() {
 
 #[test]
 fn scales_int_pointer_increment_by_pointee_size() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Pointer(Box::new(ParsedType::Int)), "p", None),
             Statement::ExprStatement(Expr::PrefixInc {
                 expr: Box::new(Expr::Variable {
@@ -2728,7 +2658,7 @@ fn scales_int_pointer_increment_by_pointee_size() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2739,13 +2669,12 @@ fn scales_int_pointer_increment_by_pointee_size() {
 
 #[test]
 fn leaves_char_pointer_increment_unscaled() {
-    let program = program_with_functions(vec![FunctionDef {
-        linkage: rivet::ast::Linkage::External,
-        return_type: ParsedType::Int,
-        name_span: span(),
-        name: "main".to_string(),
-        params: vec![],
-        body: vec![
+    let program = program_with_functions(vec![function_def(
+        ParsedType::Int,
+        "main",
+        span(),
+        vec![],
+        vec![
             decl(ParsedType::Pointer(Box::new(ParsedType::Char)), "p", None),
             Statement::ExprStatement(Expr::PrefixInc {
                 expr: Box::new(Expr::Variable {
@@ -2761,7 +2690,7 @@ fn leaves_char_pointer_increment_unscaled() {
                 span: span(),
             }),
         ],
-    }]);
+    )]);
 
     let asm = generate_raw_with_codegen(&program);
 
@@ -2792,12 +2721,13 @@ fn narrow_parameter_stores_use_width_and_loads_use_signedness() {
         (ParsedType::Short, "sh", "lh"),
         (ParsedType::UnsignedShort, "sh", "lhu"),
     ] {
-        let reader = FunctionDef {
-            name: "read_param".into(),
-            params: vec![param_with_span(ty, "x", span())],
-            body: vec![return_stmt(common::variable_expr("x"))],
-            ..empty_main_function()
-        };
+        let reader = function_def(
+            ParsedType::Int,
+            "read_param",
+            span(),
+            vec![param_with_span(ty, "x", span())],
+            vec![return_stmt(common::variable_expr("x"))],
+        );
         let asm = generate_checked(&program_with_functions(vec![reader, empty_main_function()]));
         assert!(asm.contains(&format!("    {store} a0, ")), "{asm}");
         assert!(asm.contains(&format!("    {load} a0, 0(a0)")), "{asm}");
@@ -2820,12 +2750,12 @@ fn pointer_relational_operators_use_unsigned_comparisons() {
 fn short_globals_emit_converted_halfwords() {
     let program = Program {
         declarations: vec![
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "x",
                 ParsedType::Short,
                 Some(Initializer::Expr(int_literal(65535))),
             )),
-            ExternalDecl::Global(global_decl(
+            ExternalDecl::Declaration(global_decl(
                 "y",
                 ParsedType::UnsignedShort,
                 Some(Initializer::Expr(int_literal(65537))),
