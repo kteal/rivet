@@ -1645,34 +1645,14 @@ impl Checker {
         field_span: Span,
         op_span: Span,
     ) -> Result<TypedExpr, SemanticError> {
-        match access {
-            MemberAccessKind::Direct => {
-                let typed_base = self.check_expr_raw(base)?;
-                let Some((field_ty, offset)) = self.types.field_info(&typed_base.ty, field) else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "type '{}' has no field named '{field}'",
-                            self.types.display(&typed_base.ty)
-                        ),
-                        span: field_span,
-                    });
-                };
+        let typed_base = match access {
+            MemberAccessKind::Direct => self.check_expr_raw(base)?,
+            MemberAccessKind::Pointer => self.check_expr(base)?,
+        };
 
-                Ok(TypedExpr {
-                    ty: field_ty,
-                    kind: TypedExprKind::Member {
-                        base: Box::new(typed_base),
-                        access,
-                        field: field.to_string(),
-                        field_span,
-                        op_span,
-                        offset,
-                    },
-                })
-            }
+        let struct_ty = match access {
+            MemberAccessKind::Direct => &typed_base.ty,
             MemberAccessKind::Pointer => {
-                let typed_base = self.check_expr(base)?;
-
                 let Some(pointee_ty) = typed_base.ty.pointee() else {
                     return Err(SemanticError {
                         message: format!(
@@ -1693,30 +1673,36 @@ impl Checker {
                         span: op_span,
                     });
                 }
-
-                let Some((field_ty, offset)) = self.types.field_info(pointee_ty, field) else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "struct type '{}' has no field named '{field}'",
-                            self.types.display(pointee_ty)
-                        ),
-                        span: field_span,
-                    });
-                };
-
-                Ok(TypedExpr {
-                    ty: field_ty,
-                    kind: TypedExprKind::Member {
-                        base: Box::new(typed_base),
-                        access,
-                        field: field.to_string(),
-                        field_span,
-                        op_span,
-                        offset,
-                    },
-                })
+                pointee_ty
             }
-        }
+        };
+
+        let Some((field_ty, offset)) = self.types.field_info(struct_ty, field) else {
+            return Err(SemanticError {
+                message: format!(
+                    "type '{}' has no field named '{field}'",
+                    self.types.display(struct_ty)
+                ),
+                span: field_span,
+            });
+        };
+
+        let offset = u32::try_from(offset).map_err(|_| SemanticError {
+            message: "struct member offset exceeds the RV32 address space".to_string(),
+            span: op_span,
+        })?;
+
+        Ok(TypedExpr {
+            ty: field_ty,
+            kind: TypedExprKind::Member {
+                base: Box::new(typed_base),
+                access,
+                field: field.to_string(),
+                field_span,
+                op_span,
+                offset,
+            },
+        })
     }
 
     fn check_conditional_expr(

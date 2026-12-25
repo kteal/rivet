@@ -6668,3 +6668,16 @@ fn accepts_unnamed_parameter_in_definition() {
 fn accepts_external_function_prototype() {
     check_source("extern int f(int); int main(void) { return f(42); }");
 }
+
+#[test]
+fn rejects_member_offset_beyond_rv32_address_space() {
+    let err = check_source_err(
+        "struct S { char pad[4294967295u]; char last; int x; };
+         int read_field(struct S *p) { return p->x; }
+         int main(void) { return 0; }",
+    );
+    assert_eq!(
+        err.message,
+        "struct member offset exceeds the RV32 address space"
+    );
+}

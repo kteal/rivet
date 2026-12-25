@@ -241,7 +241,7 @@ pub enum TypedExprKind {
         field: String,
         field_span: Span,
         op_span: Span,
-        offset: usize,
+        offset: u32,
     },
     Conditional {
         condition: Box<TypedExpr>,

@@ -88,12 +88,32 @@ fn stack_is_aligned_when_calling_with_a_live_temporary() {
     assert_eq!(status, 0, "expected sp % 16 == 0 on entry to probe");
 }
 
+const CALL_MAIN: &str = ".text\n.globl _start\n_start:\ncall main\nli a7, 93\necall\n";
+
 #[test]
-#[ignore = "a 2048-byte frame exceeds the positive addi immediate range"]
 fn handles_2048_byte_frame() {
-    let status = run_probe(
-        "int main(void) { char a[2040]; a[0] = 42; return a[0]; }",
-        ".text\n.globl _start\n_start:\ncall main\nli a7, 93\necall\n",
-    );
-    assert_eq!(status, 42);
+    let source = "int main(void) { char a[2040]; a[0] = 42; return a[0]; }";
+    assert_eq!(run_probe(source, CALL_MAIN), 42);
+}
+
+#[test]
+fn handles_2064_byte_frame_with_local_initializer() {
+    let source = "int main(void) { char a[2041]; int x = 42; return x; }";
+    assert_eq!(run_probe(source, CALL_MAIN), 42);
+}
+
+#[test]
+fn increments_pointer_by_large_element_size() {
+    let source = "struct S { char buf[2048]; }; struct S a[2];
+                  int main(void) { struct S *p = a; p++; return p == &a[1]; }";
+    assert_eq!(run_probe(source, CALL_MAIN), 1);
+}
+
+#[test]
+fn assembles_member_access_with_high_bit_set() {
+    // Compile the access without allocating a multi-gigabyte object.
+    let source = "struct S { char pad[2147483648u]; int x; };
+                  int read_field(struct S *p) { return p->x; }
+                  int main(void) { return 0; }";
+    assert_eq!(run_probe(source, CALL_MAIN), 0);
 }

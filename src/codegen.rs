@@ -264,6 +264,24 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    fn emit_add_immediate(&mut self, dest: &str, src: &str, value: i32) {
+        if fits_i12(value) {
+            self.emit_line(format_args!("addi {dest}, {src}, {value}"));
+        } else {
+            self.emit_line(format_args!("li t2, {value}"));
+            self.emit_line(format_args!("add {dest}, t2, {src}"));
+        }
+    }
+
+    fn emit_memory_access(&mut self, instruction: &str, reg: &str, base: &str, offset: i32) {
+        if fits_i12(offset) {
+            self.emit_line(format_args!("{instruction} {reg}, {offset}({base})"));
+        } else {
+            self.emit_add_immediate("t2", base, offset);
+            self.emit_line(format_args!("{instruction} {reg}, 0(t2)"));
+        }
+    }
+
     fn add_string_literal(&mut self, bytes: &[u8]) -> String {
         let label = format!(".Lstr{}", self.strings.len());
         self.strings.push(StringData {
@@ -422,11 +440,12 @@ impl<'a> Codegen<'a> {
     }
 
     fn emit_store_param(&mut self, reg: usize, local: &FrameSlot) {
-        self.emit_line(format_args!(
-            "{} a{reg}, {}(s0)",
+        self.emit_memory_access(
             self.store_instruction(&local.ty),
-            local.offset
-        ));
+            &format!("a{reg}"),
+            "s0",
+            local.offset,
+        );
     }
 
     fn emit_call_args(&mut self, args: &[TypedExpr]) {
@@ -449,7 +468,7 @@ impl<'a> Codegen<'a> {
                 }
                 ObjectId::Local(id) => {
                     let slot = self.resolve_local(*id).clone();
-                    self.emit_line(format_args!("addi a0, s0, {}", slot.offset));
+                    self.emit_add_immediate("a0", "s0", slot.offset);
                 }
             },
             TypedExprKind::Unary {
@@ -498,7 +517,7 @@ impl<'a> Codegen<'a> {
                 }
 
                 if *offset != 0 {
-                    self.emit_line(format_args!("addi a0, a0, {offset}"));
+                    self.emit_add_immediate("a0", "a0", offset.cast_signed());
                 }
             }
             _ => unreachable!("semantic analysis should reject non-lvalue expression"),
@@ -514,10 +533,7 @@ impl<'a> Codegen<'a> {
     }
 
     fn emit_store_to_base_offset(&mut self, ty: &Type, base: &str, offset: i32) {
-        self.emit_line(format_args!(
-            "{} a0, {offset}({base})",
-            self.store_instruction(ty)
-        ));
+        self.emit_memory_access(self.store_instruction(ty), "a0", base, offset);
     }
 
     fn emit_logical_and(&mut self, left: &TypedExpr, right: &TypedExpr) {
@@ -730,7 +746,7 @@ impl<'a> Codegen<'a> {
             accumulator *= size;
         }
 
-        self.emit_line(format_args!("addi a0, a0, {accumulator}"));
+        self.emit_add_immediate("a0", "a0", accumulator);
         self.emit_convert_to_type(&expr.ty);
         self.emit_store_to_addr(&expr.ty);
 
@@ -1171,10 +1187,10 @@ impl<'a> Codegen<'a> {
             self.emit(format_args!(".globl {name}\n"));
         }
         self.emit_label(name);
-        self.emit_line(format_args!("addi sp, sp, -{frame_size}"));
-        self.emit_line(format_args!("sw ra, {}(sp)", frame_size - 4));
-        self.emit_line(format_args!("sw s0, {}(sp)", frame_size - 8));
-        self.emit_line(format_args!("addi s0, sp, {frame_size}"));
+        self.emit_add_immediate("sp", "sp", -frame_size);
+        self.emit_memory_access("sw", "ra", "sp", frame_size - 4);
+        self.emit_memory_access("sw", "s0", "sp", frame_size - 8);
+        self.emit_add_immediate("s0", "sp", frame_size);
     }
 
     fn emit_epilogue(&mut self) {
@@ -1184,9 +1200,9 @@ impl<'a> Codegen<'a> {
             .clone()
             .expect("codegen should have an active return label");
         self.emit_label(&return_label);
-        self.emit_line(format_args!("lw ra, {}(sp)", frame_size - 4));
-        self.emit_line(format_args!("lw s0, {}(sp)", frame_size - 8));
-        self.emit_line(format_args!("addi sp, sp, {frame_size}"));
+        self.emit_memory_access("lw", "ra", "sp", frame_size - 4);
+        self.emit_memory_access("lw", "s0", "sp", frame_size - 8);
+        self.emit_add_immediate("sp", "sp", frame_size);
         self.emit_line(format_args!("ret"));
     }
 
@@ -1274,4 +1290,8 @@ fn global_init_int_value(init: Option<&GlobalInitializer>) -> i64 {
             unreachable!("scalar global initializer cannot be list after sema")
         }
     }
+}
+
+fn fits_i12(value: i32) -> bool {
+    (-2048..=2047).contains(&value)
 }
