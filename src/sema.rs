@@ -247,8 +247,7 @@ impl Checker {
     fn validate_object_type(&self, ty: &Type, span: Span) -> Result<(), SemanticError> {
         if matches!(ty, Type::IncompleteArray { .. }) {
             return Err(SemanticError {
-                message: "array size must be specified or inferred from string literal initializer"
-                    .to_string(),
+                message: "array size must be specified or inferred from an initializer".to_string(),
                 span,
             });
         }
@@ -2085,8 +2084,7 @@ impl Checker {
                 span: name_span,
             }),
             (Type::IncompleteArray { .. }, _) => Err(SemanticError {
-                message: "array size must be specified or inferred from string literal initializer"
-                    .to_string(),
+                message: "array size must be specified or inferred from an initializer".to_string(),
                 span: name_span,
             }),
             (Type::Function(_) | Type::Void, _) => Err(SemanticError {
@@ -2123,10 +2121,16 @@ impl Checker {
                     len: bytes.len() + 1,
                 })
             }
-
+            (Type::IncompleteArray { element }, Some(Initializer::List(values)))
+                if !values.is_empty() =>
+            {
+                Ok(Type::Array {
+                    element: element.clone(),
+                    len: values.len(),
+                })
+            }
             (Type::IncompleteArray { .. }, _) => Err(SemanticError {
-                message: "array size must be specified or inferred from string literal initializer"
-                    .to_string(),
+                message: "array size must be specified or inferred from an initializer".to_string(),
                 span,
             }),
 

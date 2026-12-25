@@ -61,6 +61,7 @@ domain = "language"
 "6.7.9/arrays" = "Reuse array aliases across scopes and inferred lengths."
 "6.7.9/declaration" = "Use a function alias to declare a function."
 "6.7.9/function-pointer" = "Form pointers from function aliases."
+"6.7.11/inference" = "Infer array length from a nonempty braced list."
 "6.7.11p1/lists" = "Accept trailing commas and empty initializer lists."
 "6.7.11p3/excess" = "Reject excess array initializer elements."
 "6.7.11p11/zero" = "Zero-initialize static integers and struct arrays."
@@ -71,9 +72,6 @@ domain = "language"
 "6.7.2/storage" = "Recognize file-scope static and function extern specifiers."
 "6.7.4.1/const" = "Parse const including repeated qualifiers, without preserving it."
 "6.7.11p12/scalar" = "Convert scalar expression initializers to object type."
-
-[gap]
-"6.7.11/inference" = "Infer array length from a nonempty braced list."
 
 [unimplemented]
 "6.7.2/static-local" = "Preserve block-scope static objects across calls."

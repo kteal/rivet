@@ -2502,3 +2502,17 @@ fn qemu_mixed_file_scope_declaration_and_matrix_parameter() {
         42,
     );
 }
+
+// C23: 6.7.11/inference
+#[test]
+fn qemu_infers_global_and_local_array_bounds_from_lists() {
+    run_qemu_case(
+        "array-list-bounds",
+        "int a[] = {10, 20, 30,};
+         int main(void) {
+             char b[] = {1, 2};
+             return sizeof(a) == 12 && sizeof(b) == 2 && a[2] == 30 && b[1] == 2;
+         }",
+        1,
+    );
+}

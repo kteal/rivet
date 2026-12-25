@@ -3451,31 +3451,15 @@ fn empty_string_literal_infers_one_byte_char_array() {
 }
 
 #[test]
-fn rejects_incomplete_array_without_string_literal_initializer() {
-    let source = "int main() { char buf[]; return 0; }";
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-    let err = check(&program).expect_err("semantic check should fail");
-
-    assert_eq!(
-        err.message,
-        "array size must be specified or inferred from string literal initializer"
-    );
+fn rejects_incomplete_array_without_initializer() {
+    let err = check_source_err("int main(void) { char buf[]; return 0; }");
+    assert!(err.message.contains("array size"), "{}", err.message);
 }
 
 #[test]
-fn rejects_incomplete_array_with_initializer_list() {
-    let source = "int main() { int nums[] = {1, 2}; return 0; }";
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-    let err = check(&program).expect_err("semantic check should fail");
-
-    assert_eq!(
-        err.message,
-        "array size must be specified or inferred from string literal initializer"
-    );
+fn rejects_incomplete_array_with_empty_initializer_list() {
+    let err = check_source_err("int main(void) { int nums[] = {}; return 0; }");
+    assert!(err.message.contains("array size"), "{}", err.message);
 }
 
 #[test]
@@ -6594,7 +6578,6 @@ fn accepts_explicit_void_cast() {
 
 // C23: 6.7.11/inference
 #[test]
-#[ignore = "array bounds are only inferred for strings"]
 fn infers_array_bound_from_initializer_list() {
     let program = check_source("int main(void) { int x[] = {1,2}; return sizeof(x); }");
     let body = &first_typed_function(&program).body;
