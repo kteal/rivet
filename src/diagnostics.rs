@@ -58,7 +58,14 @@ impl fmt::Display for Callee {
 }
 
 macro_rules! diagnostics {
-    ($($number:literal $name:ident $({ $($field:ident: $ty:ty),+ })? => $message:literal;)+) => {
+    (
+        enum ErrorKind {
+            $(
+                #[error($number:literal, $message:literal)]
+                $name:ident $({ $($field:ident: $ty:ty),+ $(,)? })?,
+            )+
+        }
+    ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[repr(u16)]
         pub enum ErrorCode {
@@ -108,227 +115,420 @@ impl From<ConstEvalError> for Diagnostic {
     }
 }
 
-diagnostics! {
-    // Lexing
-    1 UnexpectedCharacter { ch: char } => "unexpected character '{ch}'";
-    2 ExpectedHexDigit { hex_x: char } => "expected hex digit after '0{hex_x}'";
-    3 DuplicateUnsignedSuffix => "duplicate 'U' integer suffix";
-    4 UnsupportedLongLongSuffix => "'long long' integer suffix is not supported";
-    5 IntegerLiteralOutOfRange { text: String } => "integer literal out of range: {text}";
-    6 OctalEscapeOutOfRange => "octal escape sequence out of range";
-    7 MissingHexEscapeDigit => "hexadecimal escape sequence requires at least one digit";
-    8 HexEscapeOutOfRange => "hexadecimal escape sequence out of range";
-    9 UnterminatedEscape => "unterminated escape sequence";
-    10 UnknownEscape { c: char } => "unknown escape sequence '\\{c}'";
-    11 UnterminatedCharacter => "unterminated character constant";
-    12 EmptyCharacter => "empty character constant";
-    13 UnsupportedMultiCharacter => "multi-character constants are not supported";
-    14 UnterminatedString => "unterminated string literal";
-    15 UnsupportedNonAsciiString => "non-ASCII string literals are not supported";
-    16 UnterminatedComment => "unterminated block comment";
+diagnostics!(
+    enum ErrorKind {
+        // Lexing
+        #[error(1, "unexpected character '{ch}'")]
+        UnexpectedCharacter { ch: char },
+        #[error(2, "expected hex digit after '0{hex_x}'")]
+        ExpectedHexDigit { hex_x: char },
+        #[error(3, "duplicate 'U' integer suffix")]
+        DuplicateUnsignedSuffix,
+        #[error(4, "'long long' integer suffix is not supported")]
+        UnsupportedLongLongSuffix,
+        #[error(5, "integer literal out of range: {text}")]
+        IntegerLiteralOutOfRange { text: String },
+        #[error(6, "octal escape sequence out of range")]
+        OctalEscapeOutOfRange,
+        #[error(7, "hexadecimal escape sequence requires at least one digit")]
+        MissingHexEscapeDigit,
+        #[error(8, "hexadecimal escape sequence out of range")]
+        HexEscapeOutOfRange,
+        #[error(9, "unterminated escape sequence")]
+        UnterminatedEscape,
+        #[error(10, "unknown escape sequence '\\{c}'")]
+        UnknownEscape { c: char },
+        #[error(11, "unterminated character constant")]
+        UnterminatedCharacter,
+        #[error(12, "empty character constant")]
+        EmptyCharacter,
+        #[error(13, "multi-character constants are not supported")]
+        UnsupportedMultiCharacter,
+        #[error(14, "unterminated string literal")]
+        UnterminatedString,
+        #[error(15, "non-ASCII string literals are not supported")]
+        UnsupportedNonAsciiString,
+        #[error(16, "unterminated block comment")]
+        UnterminatedComment,
 
-    // Preprocessing
-    101 UnexpectedEndOfInput => "reached EOF";
-    102 UnterminatedMacroInvocation => "reached unterminated '(' in macro invocation";
-    103 UnterminatedParenthesis => "unterminated '(' (reached EOF), needs ')'";
-    104 ExpectedTokenInIf { expected: String } =>
-        "expected {expected}, reached end of #if expression";
-    105 ExpectedIfExpression => "expected #if expression";
-    106 UnexpectedIfToken { found: String } => "unexpected token in #if expression: {found}";
-    107 ExpectedParenthesizedMacroName => "expected macro name after 'defined('";
-    108 ExpectedDefinedMacroName => "expected macro name after 'defined'";
-    109 UnsupportedIfReplacement => "unsupported #if macro replacement";
-    110 UnsupportedIfExpression => "unsupported #if expression";
-    111 InvalidIncludeEncoding => "failed to convert bytes to string";
-    112 UnexpectedIncludeToken { found: String } => "unexpected '{found}' in include path";
-    113 EmptyIncludePath => "empty angle include path";
-    114 ExpectedIncludePath => "expected include path";
-    115 MissingIncludeContext => "cannot resolve quoted include without source file path";
-    116 UnknownSystemHeader { file_name: String } =>
-        "cannot resolve angle include '<{file_name}>'";
-    117 ElseWithoutIf => "cannot use #else without opening conditional macro";
-    118 DuplicateElse => "cannot use duplicate #else";
-    119 EndifWithoutIf => "cannot use #endif without opening conditional macro";
-    120 ElifWithoutIf => "cannot use #elif without opening conditional macro";
-    121 ElifAfterElse => "cannot use #elif after #else";
-    122 MacroArgumentCount { parameters: usize, arguments: usize } =>
-        "macro was defined with '{parameters}' parameters, cannot be called with '{arguments}' arguments";
-    123 UnsupportedDirective { name: String } => "unsupported preprocessor directive '{name}'";
-    124 ExpectedDirective { kind: String } =>
-        "expected preprocessor directive after '#', got '{kind}'";
-    125 UnterminatedConditional => "unterminated conditional directive";
-    126 IncludeReadFailure { path: String, reason: String } =>
-        "cannot read included file '{path}': {reason}";
+        // Preprocessing
+        #[error(101, "reached EOF")]
+        UnexpectedEndOfInput,
+        #[error(102, "reached unterminated '(' in macro invocation")]
+        UnterminatedMacroInvocation,
+        #[error(103, "unterminated '(' (reached EOF), needs ')'")]
+        UnterminatedParenthesis,
+        #[error(104, "expected {expected}, reached end of #if expression")]
+        ExpectedTokenInIf { expected: String },
+        #[error(105, "expected #if expression")]
+        ExpectedIfExpression,
+        #[error(106, "unexpected token in #if expression: {found}")]
+        UnexpectedIfToken { found: String },
+        #[error(107, "expected macro name after 'defined('")]
+        ExpectedParenthesizedMacroName,
+        #[error(108, "expected macro name after 'defined'")]
+        ExpectedDefinedMacroName,
+        #[error(109, "unsupported #if macro replacement")]
+        UnsupportedIfReplacement,
+        #[error(110, "unsupported #if expression")]
+        UnsupportedIfExpression,
+        #[error(111, "failed to convert bytes to string")]
+        InvalidIncludeEncoding,
+        #[error(112, "unexpected '{found}' in include path")]
+        UnexpectedIncludeToken { found: String },
+        #[error(113, "empty angle include path")]
+        EmptyIncludePath,
+        #[error(114, "expected include path")]
+        ExpectedIncludePath,
+        #[error(115, "cannot resolve quoted include without source file path")]
+        MissingIncludeContext,
+        #[error(116, "cannot resolve angle include '<{file_name}>'")]
+        UnknownSystemHeader { file_name: String },
+        #[error(117, "cannot use #else without opening conditional macro")]
+        ElseWithoutIf,
+        #[error(118, "cannot use duplicate #else")]
+        DuplicateElse,
+        #[error(119, "cannot use #endif without opening conditional macro")]
+        EndifWithoutIf,
+        #[error(120, "cannot use #elif without opening conditional macro")]
+        ElifWithoutIf,
+        #[error(121, "cannot use #elif after #else")]
+        ElifAfterElse,
+        #[error(
+            122,
+            "macro was defined with '{parameters}' parameters, cannot be called with '{arguments}' arguments"
+        )]
+        MacroArgumentCount { parameters: usize, arguments: usize },
+        #[error(123, "unsupported preprocessor directive '{name}'")]
+        UnsupportedDirective { name: String },
+        #[error(124, "expected preprocessor directive after '#', got '{kind}'")]
+        ExpectedDirective { kind: String },
+        #[error(125, "unterminated conditional directive")]
+        UnterminatedConditional,
+        #[error(126, "cannot read included file '{path}': {reason}")]
+        IncludeReadFailure { path: String, reason: String },
 
-    // Syntax
-    201 ExpectedToken { expected: String, found: String } =>
-        "expected {expected}, found {found}";
-    202 ExpectedDeclarator => "expected declarator";
-    203 RepeatedSpecifier { category: String } => "multiple {category} specifiers";
-    204 ExpectedIdentifier { found: String } => "expected identifier token, got '{found}'";
-    205 DuplicateTypedefName { name: String } => "duplicate typedef with name '{name}'";
-    206 TrailingComma => "trailing comma";
-    207 ExpectedFunctionDeclarator => "expected function declarator before function body";
-    208 EmptyStruct => "struct must have at least one field";
-    209 ExpectedStructTag => "expected struct tag name or '{{' after 'struct'";
-    210 EmptyEnum => "enum must have at least one enumerator";
-    211 ExpectedEnumTag => "expected enum tag name or '{{' after 'enum'";
-    212 MultipleStorageClasses => "multiple storage classes in declaration specifier";
-    213 ConflictingStructSpecifiers => "cannot combine struct with other type specifiers";
-    214 ConflictingEnumSpecifiers => "cannot combine enum with other type specifiers";
-    215 ExpectedDeclarationSpecifier { found: String } =>
-        "expected declaration specifier, found {found}";
-    216 MultipleTypedefNames => "multiple typedef names in declaration specifier";
-    217 MultipleStructSpecifiers => "multiple struct specifiers";
-    218 MultipleEnumSpecifiers => "multiple enum specifiers";
-    219 ConflictingTypedefSpecifiers =>
-        "cannot combine typedef name with other type specifiers";
-    220 MissingTypeSpecifier => "type specifier required";
-    221 InvalidTypeCombination => "unsupported or invalid type specifier combination";
-    222 TypedefInitializer => "typedef declarator cannot have an initializer";
-    223 FieldInitializer => "struct field cannot have initializer";
-    224 ExpectedExpression { found: String } => "expected expression, found {found}";
-    225 UnsupportedLocalStorageClass => "storage class is not supported in local declarations";
+        // Syntax
+        #[error(201, "expected {expected}, found {found}")]
+        ExpectedToken { expected: String, found: String },
+        #[error(202, "expected declarator")]
+        ExpectedDeclarator,
+        #[error(203, "multiple {category} specifiers")]
+        RepeatedSpecifier { category: String },
+        #[error(204, "expected identifier token, got '{found}'")]
+        ExpectedIdentifier { found: String },
+        #[error(205, "duplicate typedef with name '{name}'")]
+        DuplicateTypedefName { name: String },
+        #[error(206, "trailing comma")]
+        TrailingComma,
+        #[error(207, "expected function declarator before function body")]
+        ExpectedFunctionDeclarator,
+        #[error(208, "struct must have at least one field")]
+        EmptyStruct,
+        #[error(209, "expected struct tag name or '{{' after 'struct'")]
+        ExpectedStructTag,
+        #[error(210, "enum must have at least one enumerator")]
+        EmptyEnum,
+        #[error(211, "expected enum tag name or '{{' after 'enum'")]
+        ExpectedEnumTag,
+        #[error(212, "multiple storage classes in declaration specifier")]
+        MultipleStorageClasses,
+        #[error(213, "cannot combine struct with other type specifiers")]
+        ConflictingStructSpecifiers,
+        #[error(214, "cannot combine enum with other type specifiers")]
+        ConflictingEnumSpecifiers,
+        #[error(215, "expected declaration specifier, found {found}")]
+        ExpectedDeclarationSpecifier { found: String },
+        #[error(216, "multiple typedef names in declaration specifier")]
+        MultipleTypedefNames,
+        #[error(217, "multiple struct specifiers")]
+        MultipleStructSpecifiers,
+        #[error(218, "multiple enum specifiers")]
+        MultipleEnumSpecifiers,
+        #[error(219, "cannot combine typedef name with other type specifiers")]
+        ConflictingTypedefSpecifiers,
+        #[error(220, "type specifier required")]
+        MissingTypeSpecifier,
+        #[error(221, "unsupported or invalid type specifier combination")]
+        InvalidTypeCombination,
+        #[error(222, "typedef declarator cannot have an initializer")]
+        TypedefInitializer,
+        #[error(223, "struct field cannot have initializer")]
+        FieldInitializer,
+        #[error(224, "expected expression, found {found}")]
+        ExpectedExpression { found: String },
+        #[error(225, "storage class is not supported in local declarations")]
+        UnsupportedLocalStorageClass,
 
-    // Types and conversions
-    301 InvalidCast { source: String, target: String } =>
-        "cannot cast type '{source}' to '{target}'";
-    302 NotObjectType { ty: String } => "'{ty}' type is not an object type";
-    303 NonScalarOperands { op: BinaryOp, left: String, right: String } =>
-        "operator '{op}' requires scalar operands, got '{left}' and '{right}'";
-    304 InvalidBinaryOperation { op: BinaryOp, left: String, right: String } =>
-        "cannot perform binary operation '{op}' on types '{left}' and '{right}'";
-    305 InvalidBinaryOperands { op: BinaryOp, left: String, right: String } =>
-        "invalid operands to binary operator '{op}'\nleft operand has type '{left}'\nright operand has type '{right}'";
-    306 DereferenceNonPointer { ty: String } => "cannot dereference non-pointer type '{ty}'";
-    307 IntegerLiteralTooLarge { value: u64, ty: String } =>
-        "integer literal '{value}' is too large for type '{ty}'";
-    308 InvalidIncrement { ty: String } => "cannot increment or decrement value of type '{ty}'";
-    309 InvalidUnaryOperand { op: UnaryOp, ty: String } =>
-        "cannot perform unary operation '{op}' on non-integer type '{ty}'";
-    310 NotCallable { ty: String } => "type '{ty}' is not callable";
-    311 ArgumentCount { callee: Callee, actual: usize, expected: usize } =>
-        "call to {callee} has {actual} arguments, declaration has {expected}";
-    312 InvalidArgument { source: String, target: String } =>
-        "cannot pass value of type '{source}' to parameter of type '{target}'";
-    313 NonIntegerIndex { ty: String } => "array index must be integer type, found '{ty}'";
-    314 NotIndexable { ty: String } => "cannot index expression of type '{ty}'";
-    315 MemberOfNonPointer { field: String, ty: String } =>
-        "cannot access field '{field}' through non-pointer type '{ty}'";
-    316 MemberOfNonStruct { field: String, ty: String } =>
-        "cannot access field '{field}' through pointer to non-struct type '{ty}'";
-    317 UnknownField { field: String, ty: String } =>
-        "type '{ty}' has no field named '{field}'";
-    318 NonScalarCondition { ty: String } =>
-        "conditional operator must have scalar type, found '{ty}'";
-    319 IncompatibleConditionalOperands { left: String, right: String } =>
-        "incompatible operand types in conditional expression ('{left}' and '{right}')";
-    320 UnsupportedStructConditional =>
-        "struct-valued conditional expressions are not yet supported";
-    321 InvalidAssignment { source: String, target: String } =>
-        "cannot assign value of type '{source}' to variable of type '{target}'";
-    322 InvalidStringInitializer { ty: String } =>
-        "cannot initialize array of type '{ty}' from string literal";
-    323 StringInitializerTooLong { initialized_len: usize, array_len: usize } =>
-        "string literal initializer has {initialized_len} bytes including NUL, but array has length {array_len}";
-    324 ExcessArrayInitializers { array_len: usize, count: usize } =>
-        "array initializer list must have <= '{array_len}' elements, has '{count}' elements";
-    325 InvalidArrayElement { source: String, target: String } =>
-        "cannot assign value of type '{source}' to array of type '{target}'";
-    326 ExpectedArrayInitializerList => "array must be initialized with list";
-    327 ScalarInitializerList { ty: String } =>
-        "cannot initialize scalar type '{ty}' with list";
-    328 UnsupportedStructInitializer => "struct initializers are not supported";
-    329 NonIntegerSwitch { ty: String } =>
-        "switch condition must be integer type, found '{ty}'";
-    330 UnexpectedReturnValue { ty: String } =>
-        "function returning '{ty}' cannot have a return value";
-    331 InvalidReturnType { source: String, target: String } =>
-        "cannot return value of type '{source}' from function returning '{target}'";
-    332 MissingReturnValue { ty: String } =>
-        "function returning '{ty}' requires a return value";
-    333 SizeofFunction => "invalid application of 'sizeof' to a function type";
-    334 SizeofIncomplete { ty: String } =>
-        "invalid application of 'sizeof' to incomplete type '{ty}'";
+        // Types and conversions
+        #[error(301, "cannot cast type '{source}' to '{target}'")]
+        InvalidCast { source: String, target: String },
+        #[error(302, "'{ty}' type is not an object type")]
+        NotObjectType { ty: String },
+        #[error(
+            303,
+            "operator '{op}' requires scalar operands, got '{left}' and '{right}'"
+        )]
+        NonScalarOperands {
+            op: BinaryOp,
+            left: String,
+            right: String,
+        },
+        #[error(
+            304,
+            "cannot perform binary operation '{op}' on types '{left}' and '{right}'"
+        )]
+        InvalidBinaryOperation {
+            op: BinaryOp,
+            left: String,
+            right: String,
+        },
+        #[error(
+            305,
+            "invalid operands to binary operator '{op}'\nleft operand has type '{left}'\nright operand has type '{right}'"
+        )]
+        InvalidBinaryOperands {
+            op: BinaryOp,
+            left: String,
+            right: String,
+        },
+        #[error(306, "cannot dereference non-pointer type '{ty}'")]
+        DereferenceNonPointer { ty: String },
+        #[error(307, "integer literal '{value}' is too large for type '{ty}'")]
+        IntegerLiteralTooLarge { value: u64, ty: String },
+        #[error(308, "cannot increment or decrement value of type '{ty}'")]
+        InvalidIncrement { ty: String },
+        #[error(
+            309,
+            "cannot perform unary operation '{op}' on non-integer type '{ty}'"
+        )]
+        InvalidUnaryOperand { op: UnaryOp, ty: String },
+        #[error(310, "type '{ty}' is not callable")]
+        NotCallable { ty: String },
+        #[error(
+            311,
+            "call to {callee} has {actual} arguments, declaration has {expected}"
+        )]
+        ArgumentCount {
+            callee: Callee,
+            actual: usize,
+            expected: usize,
+        },
+        #[error(
+            312,
+            "cannot pass value of type '{source}' to parameter of type '{target}'"
+        )]
+        InvalidArgument { source: String, target: String },
+        #[error(313, "array index must be integer type, found '{ty}'")]
+        NonIntegerIndex { ty: String },
+        #[error(314, "cannot index expression of type '{ty}'")]
+        NotIndexable { ty: String },
+        #[error(315, "cannot access field '{field}' through non-pointer type '{ty}'")]
+        MemberOfNonPointer { field: String, ty: String },
+        #[error(
+            316,
+            "cannot access field '{field}' through pointer to non-struct type '{ty}'"
+        )]
+        MemberOfNonStruct { field: String, ty: String },
+        #[error(317, "type '{ty}' has no field named '{field}'")]
+        UnknownField { field: String, ty: String },
+        #[error(318, "conditional operator must have scalar type, found '{ty}'")]
+        NonScalarCondition { ty: String },
+        #[error(
+            319,
+            "incompatible operand types in conditional expression ('{left}' and '{right}')"
+        )]
+        IncompatibleConditionalOperands { left: String, right: String },
+        #[error(320, "struct-valued conditional expressions are not yet supported")]
+        UnsupportedStructConditional,
+        #[error(
+            321,
+            "cannot assign value of type '{source}' to variable of type '{target}'"
+        )]
+        InvalidAssignment { source: String, target: String },
+        #[error(322, "cannot initialize array of type '{ty}' from string literal")]
+        InvalidStringInitializer { ty: String },
+        #[error(
+            323,
+            "string literal initializer has {initialized_len} bytes including NUL, but array has length {array_len}"
+        )]
+        StringInitializerTooLong {
+            initialized_len: usize,
+            array_len: usize,
+        },
+        #[error(
+            324,
+            "array initializer list must have <= '{array_len}' elements, has '{count}' elements"
+        )]
+        ExcessArrayInitializers { array_len: usize, count: usize },
+        #[error(
+            325,
+            "cannot assign value of type '{source}' to array of type '{target}'"
+        )]
+        InvalidArrayElement { source: String, target: String },
+        #[error(326, "array must be initialized with list")]
+        ExpectedArrayInitializerList,
+        #[error(327, "cannot initialize scalar type '{ty}' with list")]
+        ScalarInitializerList { ty: String },
+        #[error(328, "struct initializers are not supported")]
+        UnsupportedStructInitializer,
+        #[error(329, "switch condition must be integer type, found '{ty}'")]
+        NonIntegerSwitch { ty: String },
+        #[error(330, "function returning '{ty}' cannot have a return value")]
+        UnexpectedReturnValue { ty: String },
+        #[error(
+            331,
+            "cannot return value of type '{source}' from function returning '{target}'"
+        )]
+        InvalidReturnType { source: String, target: String },
+        #[error(332, "function returning '{ty}' requires a return value")]
+        MissingReturnValue { ty: String },
+        #[error(333, "invalid application of 'sizeof' to a function type")]
+        SizeofFunction,
+        #[error(334, "invalid application of 'sizeof' to incomplete type '{ty}'")]
+        SizeofIncomplete { ty: String },
 
-    // Declarations and names
-    401 UndeclaredIdentifier { name: String } => "undeclared identifier '{name}'";
-    402 MissingArrayBound => "array size must be specified or inferred from an initializer";
-    403 DuplicateLocal { name: String } => "duplicate local variable '{name}'";
-    404 NotAnObject { name: String } => "'{name}' is not an object";
-    405 DuplicateOrdinaryIdentifier { name: String } =>
-        "duplicate ordinary identifier '{name}'";
-    406 EnumeratorOutOfRange { name: String } =>
-        "enum constant '{name}' is outside range of int";
-    407 EnumRedefinition { name: String } => "redefinition of enum '{name}'";
-    408 TagPreviouslyStruct { name: String } =>
-        "tag '{name}' was previously declared as a struct";
-    409 UnknownEnumTag { name: String } => "unknown enum tag '{name}'";
-    410 AnonymousEnumWithoutEnumerators => "anonymous enum must define enumerators";
-    411 TagPreviouslyEnum { name: String } => "tag '{name}' was previously declared as an enum";
-    412 StructRedefinition { name: String } => "redefinition of struct '{name}'";
-    413 AnonymousStructWithoutFields => "anonymous struct must have a definition";
-    414 UnknownTypedef { name: String } => "unknown typedef '{name}'";
-    415 VoidParameter => "cannot have 'void' parameter type";
-    416 FunctionArrayElement => "array element cannot have function type";
-    417 IncompleteArrayElement { ty: String } => "array element has incomplete type '{ty}'";
-    418 NonPositiveArrayLength { array_len: i64 } =>
-        "array length must be greater than 0, got '{array_len}'";
-    419 ArrayReturnType => "function cannot return an array";
-    420 FunctionReturnType => "function cannot return a function";
-    421 FunctionConflictsWithObject { name: String } =>
-        "function '{name}' conflicts with existing global variable declaration";
-    422 ConflictingReturnTypes { previous: String, current: String } =>
-        "function declaration and definition must have same return type, got '{previous}' and '{current}'";
-    423 ConflictingParameterTypes { previous: String, current: String } =>
-        "function declaration and definition must have same parameter types, got '{previous}' and '{current}'";
-    424 ConflictingLinkage { name: String } =>
-        "function '{name}' declared with conflicting linkage";
-    425 DuplicateFunctionDefinition { name: String } =>
-        "duplicate function definition '{name}'";
-    426 FunctionConflictsWithEnumerator { name: String } =>
-        "function '{name}' conflicts with existing enum constant";
-    427 FunctionConflictsWithTypedef { name: String } =>
-        "function '{name}' conflicts with existing typedef";
-    428 DuplicateGlobalDefinition { name: String } => "duplicate global definition '{name}'";
-    429 ObjectConflictsWithFunction { name: String } =>
-        "global variable '{name}' conflicts with existing function declaration";
-    430 ObjectConflictsWithEnumerator { name: String } =>
-        "global variable '{name}' conflicts with existing enum constant";
-    431 ObjectConflictsWithTypedef { name: String } =>
-        "global variable '{name}' conflicts with existing typedef";
-    432 DuplicateEnumerator { name: String } => "duplicate enumerator '{name}'";
-    433 DuplicateTypedef { name: String } => "duplicate typedef '{name}'";
-    434 UnsupportedBlockFunction => "function declarations are not supported inside blocks";
-    435 MissingParameterName => "expected parameter name in function definition";
-    436 MissingMain => "no 'main' function found";
-    437 FunctionInitializer => "function declaration cannot have an initializer";
+        // Declarations and names
+        #[error(401, "undeclared identifier '{name}'")]
+        UndeclaredIdentifier { name: String },
+        #[error(402, "array size must be specified or inferred from an initializer")]
+        MissingArrayBound,
+        #[error(403, "duplicate local variable '{name}'")]
+        DuplicateLocal { name: String },
+        #[error(404, "'{name}' is not an object")]
+        NotAnObject { name: String },
+        #[error(405, "duplicate ordinary identifier '{name}'")]
+        DuplicateOrdinaryIdentifier { name: String },
+        #[error(406, "enum constant '{name}' is outside range of int")]
+        EnumeratorOutOfRange { name: String },
+        #[error(407, "redefinition of enum '{name}'")]
+        EnumRedefinition { name: String },
+        #[error(408, "tag '{name}' was previously declared as a struct")]
+        TagPreviouslyStruct { name: String },
+        #[error(409, "unknown enum tag '{name}'")]
+        UnknownEnumTag { name: String },
+        #[error(410, "anonymous enum must define enumerators")]
+        AnonymousEnumWithoutEnumerators,
+        #[error(411, "tag '{name}' was previously declared as an enum")]
+        TagPreviouslyEnum { name: String },
+        #[error(412, "redefinition of struct '{name}'")]
+        StructRedefinition { name: String },
+        #[error(413, "anonymous struct must have a definition")]
+        AnonymousStructWithoutFields,
+        #[error(414, "unknown typedef '{name}'")]
+        UnknownTypedef { name: String },
+        #[error(415, "cannot have 'void' parameter type")]
+        VoidParameter,
+        #[error(416, "array element cannot have function type")]
+        FunctionArrayElement,
+        #[error(417, "array element has incomplete type '{ty}'")]
+        IncompleteArrayElement { ty: String },
+        #[error(418, "array length must be greater than 0, got '{array_len}'")]
+        NonPositiveArrayLength { array_len: i64 },
+        #[error(419, "function cannot return an array")]
+        ArrayReturnType,
+        #[error(420, "function cannot return a function")]
+        FunctionReturnType,
+        #[error(
+            421,
+            "function '{name}' conflicts with existing global variable declaration"
+        )]
+        FunctionConflictsWithObject { name: String },
+        #[error(
+            422,
+            "function declaration and definition must have same return type, got '{previous}' and '{current}'"
+        )]
+        ConflictingReturnTypes { previous: String, current: String },
+        #[error(
+            423,
+            "function declaration and definition must have same parameter types, got '{previous}' and '{current}'"
+        )]
+        ConflictingParameterTypes { previous: String, current: String },
+        #[error(424, "function '{name}' declared with conflicting linkage")]
+        ConflictingLinkage { name: String },
+        #[error(425, "duplicate function definition '{name}'")]
+        DuplicateFunctionDefinition { name: String },
+        #[error(426, "function '{name}' conflicts with existing enum constant")]
+        FunctionConflictsWithEnumerator { name: String },
+        #[error(427, "function '{name}' conflicts with existing typedef")]
+        FunctionConflictsWithTypedef { name: String },
+        #[error(428, "duplicate global definition '{name}'")]
+        DuplicateGlobalDefinition { name: String },
+        #[error(
+            429,
+            "global variable '{name}' conflicts with existing function declaration"
+        )]
+        ObjectConflictsWithFunction { name: String },
+        #[error(430, "global variable '{name}' conflicts with existing enum constant")]
+        ObjectConflictsWithEnumerator { name: String },
+        #[error(431, "global variable '{name}' conflicts with existing typedef")]
+        ObjectConflictsWithTypedef { name: String },
+        #[error(432, "duplicate enumerator '{name}'")]
+        DuplicateEnumerator { name: String },
+        #[error(433, "duplicate typedef '{name}'")]
+        DuplicateTypedef { name: String },
+        #[error(434, "function declarations are not supported inside blocks")]
+        UnsupportedBlockFunction,
+        #[error(435, "expected parameter name in function definition")]
+        MissingParameterName,
+        #[error(436, "no 'main' function found")]
+        MissingMain,
+        #[error(437, "function declaration cannot have an initializer")]
+        FunctionInitializer,
+        #[error(
+            438,
+            "conflicting types for global variable '{name}': previously '{previous}', now '{current}'"
+        )]
+        ConflictingGlobalTypes {
+            name: String,
+            previous: String,
+            current: String,
+        },
+        #[error(439, "global variable '{name}' declared with conflicting linkage")]
+        ConflictingGlobalLinkage { name: String },
 
-    // Expressions and statements
-    501 AssignmentToNonLvalue => "cannot assign to non-lvalue expression";
-    502 AssignmentToArray => "cannot assign to array expression";
-    503 CaseOutsideSwitch => "cannot declare 'case' outside of 'switch' context";
-    504 DuplicateCase { promoted_value: i64 } => "duplicate case value '{promoted_value}'";
-    505 DefaultOutsideSwitch => "cannot declare 'default' outside of 'switch' context";
-    506 DuplicateDefault => "duplicate default label";
-    507 BreakOutsideLoop => "cannot use 'break' outside of a loop or switch";
-    508 ContinueOutsideLoop => "cannot use 'continue' outside of a loop";
+        // Expressions and statements
+        #[error(501, "cannot assign to non-lvalue expression")]
+        AssignmentToNonLvalue,
+        #[error(502, "cannot assign to array expression")]
+        AssignmentToArray,
+        #[error(503, "cannot declare 'case' outside of 'switch' context")]
+        CaseOutsideSwitch,
+        #[error(504, "duplicate case value '{promoted_value}'")]
+        DuplicateCase { promoted_value: i64 },
+        #[error(505, "cannot declare 'default' outside of 'switch' context")]
+        DefaultOutsideSwitch,
+        #[error(506, "duplicate default label")]
+        DuplicateDefault,
+        #[error(507, "cannot use 'break' outside of a loop or switch")]
+        BreakOutsideLoop,
+        #[error(508, "cannot use 'continue' outside of a loop")]
+        ContinueOutsideLoop,
 
-    // Constant evaluation
-    601 ConstantDivisionByZero => "division by zero in integer constant expression";
-    602 ConstantRemainderByZero => "remainder by zero in integer constant expression";
-    603 ConstantOverflow => "integer overflow in constant expression";
-    604 InvalidConstantShift => "invalid shift in integer constant expression";
-    605 NotConstant => "expression is not an integer constant expression";
-    606 NonIntegerConstant { ty: String } =>
-        "expected integer constant expression, found type '{ty}'";
+        // Constant evaluation
+        #[error(601, "division by zero in integer constant expression")]
+        ConstantDivisionByZero,
+        #[error(602, "remainder by zero in integer constant expression")]
+        ConstantRemainderByZero,
+        #[error(603, "integer overflow in constant expression")]
+        ConstantOverflow,
+        #[error(604, "invalid shift in integer constant expression")]
+        InvalidConstantShift,
+        #[error(605, "expression is not an integer constant expression")]
+        NotConstant,
+        #[error(606, "expected integer constant expression, found type '{ty}'")]
+        NonIntegerConstant { ty: String },
 
-    // RV32 limits
-    701 StackFrameOverflow => "stack frame exceeds supported size";
-    702 ArraySizeOverflow => "array size exceeds the RV32 address space";
-    703 TooManyParameters { name: String, count: usize } =>
-        "too many parameters in function {name}, got {count}, max 8";
-    704 TooManyArguments { callee: Callee, count: usize } =>
-        "too many arguments in call to {callee}, got {count}, max 8";
-    705 MemberOffsetOverflow => "struct member offset exceeds the RV32 address space";
-}
+        // RV32 limits
+        #[error(701, "stack frame exceeds supported size")]
+        StackFrameOverflow,
+        #[error(702, "array size exceeds the RV32 address space")]
+        ArraySizeOverflow,
+        #[error(703, "too many parameters in function {name}, got {count}, max 8")]
+        TooManyParameters { name: String, count: usize },
+        #[error(704, "too many arguments in call to {callee}, got {count}, max 8")]
+        TooManyArguments { callee: Callee, count: usize },
+        #[error(705, "struct member offset exceeds the RV32 address space")]
+        MemberOffsetOverflow,
+    }
+);

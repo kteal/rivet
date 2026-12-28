@@ -14,10 +14,23 @@ use rivet::parser::parse;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
 use rivet::typed_ast::{
-    GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExprKind, TypedExternalDecl,
-    TypedInitializer, TypedStatement,
+    GlobalDefinition, GlobalId, GlobalInitializer, LocalId, ObjectId, TypedExprKind,
+    TypedExternalDecl, TypedGlobalDecl, TypedInitializer, TypedProgram, TypedStatement,
 };
 use rivet::types::{FunctionType, Type};
+
+fn typed_globals<const N: usize>(program: &TypedProgram) -> [&TypedGlobalDecl; N] {
+    program
+        .declarations
+        .iter()
+        .filter_map(|decl| match decl {
+            TypedExternalDecl::Global(global) => Some(global),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("unexpected number of globals")
+}
 
 fn main_program(body: Vec<Statement>) -> Program {
     program_with_functions(vec![function_def(
@@ -221,6 +234,26 @@ fn rejects_program_without_main_function() {
 }
 
 #[test]
+fn finalizes_each_global_once_in_first_declaration_order() {
+    let program = check_source(
+        "extern int x; int y; extern int z; int x = 42; int y; int x;
+         int main(void) { return x + y + z; }",
+    );
+    let [x, y, z] = typed_globals(&program);
+    assert_eq!(
+        [x.name.as_str(), y.name.as_str(), z.name.as_str()],
+        ["x", "y", "z"]
+    );
+    assert_eq!([x.id, y.id, z.id], [GlobalId(0), GlobalId(1), GlobalId(2)]);
+    assert_eq!(
+        x.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::Scalar(42))
+    );
+    assert_eq!(y.definition, GlobalDefinition::ZeroInitialized);
+    assert_eq!(z.definition, GlobalDefinition::Declaration);
+}
+
+#[test]
 fn accepts_global_declaration_without_initializer() {
     let program = Program {
         declarations: vec![
@@ -232,13 +265,11 @@ fn accepts_global_declaration_without_initializer() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
-        panic!("expected typed global declaration");
-    };
+    let [global] = typed_globals(&typed_program);
     assert_eq!(global.id, GlobalId(0));
     assert_eq!(global.ty, Type::Int);
     assert_eq!(global.name, "g");
-    assert_eq!(global.init, None);
+    assert_eq!(global.definition, GlobalDefinition::ZeroInitialized);
 }
 
 // C23: 6.9.3/objects
@@ -258,13 +289,14 @@ fn accepts_global_declaration_with_scalar_initializer() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
-        panic!("expected typed global declaration");
-    };
+    let [global] = typed_globals(&typed_program);
     assert_eq!(global.id, GlobalId(0));
     assert_eq!(global.ty, Type::Int);
     assert_eq!(global.name, "g");
-    assert_eq!(global.init, Some(GlobalInitializer::Scalar(3)));
+    assert_eq!(
+        global.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::Scalar(3))
+    );
 }
 
 #[test]
@@ -286,9 +318,7 @@ fn accepts_global_array_initializer_list() {
 
     let typed_program = check(&program).expect("semantic check should succeed");
 
-    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
-        panic!("expected typed global declaration");
-    };
+    let [global] = typed_globals(&typed_program);
     assert_eq!(
         global.ty,
         Type::Array {
@@ -296,17 +326,21 @@ fn accepts_global_array_initializer_list() {
             len: 2,
         }
     );
-    assert_eq!(global.init, Some(GlobalInitializer::List(vec![1, 2])));
+    assert_eq!(
+        global.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::List(vec![1, 2]))
+    );
 }
 
 // C23: 6.3.2.3/null
 #[test]
 fn global_pointer_array_accepts_null_pointer_constants() {
     let program = check_source("int *items[2] = {0, 1 - 1}; int main(void) { return 0; }");
-    let TypedExternalDecl::Global(global) = &program.declarations[0] else {
-        panic!("expected typed global declaration");
-    };
-    assert_eq!(global.init, Some(GlobalInitializer::List(vec![0, 0])));
+    let [global] = typed_globals(&program);
+    assert_eq!(
+        global.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::List(vec![0, 0]))
+    );
 }
 
 // C23: 6.7.11p15/strings
@@ -314,9 +348,7 @@ fn global_pointer_array_accepts_null_pointer_constants() {
 fn string_literal_infers_global_char_array_size() {
     let typed_program = check_source("char buf[] = \"abc\"; int main() { return sizeof(buf); }");
 
-    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
-        panic!("expected typed global declaration");
-    };
+    let [global] = typed_globals(&typed_program);
 
     assert_eq!(
         global.ty,
@@ -327,8 +359,8 @@ fn string_literal_infers_global_char_array_size() {
     );
 
     assert_eq!(
-        global.init,
-        Some(GlobalInitializer::List(vec![97, 98, 99, 0]))
+        global.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::List(vec![97, 98, 99, 0]))
     );
 }
 
@@ -339,16 +371,15 @@ fn global_initializers_store_evaluated_expressions() {
          int a[2] = {-1, 1 ? 42 : 1 / 0};
          int main(void) { return x; }",
     );
-    let [
-        TypedExternalDecl::Global(x),
-        TypedExternalDecl::Global(a),
-        ..,
-    ] = program.declarations.as_slice()
-    else {
-        panic!("expected two global declarations");
-    };
-    assert_eq!(x.init, Some(GlobalInitializer::Scalar(5)));
-    assert_eq!(a.init, Some(GlobalInitializer::List(vec![-1, 42])));
+    let [x, a] = typed_globals(&program);
+    assert_eq!(
+        x.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::Scalar(5))
+    );
+    assert_eq!(
+        a.definition,
+        GlobalDefinition::Initialized(GlobalInitializer::List(vec![-1, 42]))
+    );
 }
 
 #[test]
@@ -419,7 +450,7 @@ fn local_variable_shadows_global_variable_expression() {
 }
 
 #[test]
-fn rejects_duplicate_global_declarations() {
+fn rejects_conflicting_global_types() {
     let program = Program {
         declarations: vec![
             ExternalDecl::Declaration(global_decl("g", ParsedType::Int, None)),
@@ -431,6 +462,28 @@ fn rejects_duplicate_global_declarations() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
+    assert_eq!(
+        err.kind,
+        ErrorKind::ConflictingGlobalTypes {
+            name: "g".into(),
+            previous: "int".into(),
+            current: "char".into(),
+        }
+    );
+}
+
+#[test]
+fn rejects_conflicting_global_linkage() {
+    let err = check_source_err("int g; static int g; int main(void) { return 0; }");
+    assert_eq!(
+        err.kind,
+        ErrorKind::ConflictingGlobalLinkage { name: "g".into() }
+    );
+}
+
+#[test]
+fn rejects_duplicate_global_definitions() {
+    let err = check_source_err("int g = 1; int g = 2; int main(void) { return 0; }");
     assert_eq!(
         err.kind,
         ErrorKind::DuplicateGlobalDefinition { name: "g".into() }
@@ -5377,14 +5430,7 @@ fn rejects_direct_object_of_incomplete_tagged_struct_typedef() {
 fn complete_and_incomplete_structs_have_no_integer_properties() {
     let program =
         check_source("struct Point *p; struct { int x; } value; int main() { return 0; }");
-    let [
-        TypedExternalDecl::Global(pointer),
-        TypedExternalDecl::Global(value),
-        ..,
-    ] = program.declarations.as_slice()
-    else {
-        panic!("expected two globals");
-    };
+    let [pointer, value] = typed_globals(&program);
     for ty in [pointer.ty.pointee().unwrap(), &value.ty] {
         assert!(matches!(ty, Type::Struct(_)));
         assert_eq!(ty.integer_properties(), None);
@@ -5401,9 +5447,7 @@ fn struct_layout_accounts_for_array_size_and_field_alignment() {
         "struct Record { char bytes[5]; int value; } record;
          int main() { return sizeof(struct Record); }",
     );
-    let TypedExternalDecl::Global(record) = &program.declarations[0] else {
-        panic!("expected global record");
-    };
+    let [record] = typed_globals(&program);
     assert_eq!(program.types.align(&record.ty), 4);
     assert_eq!(
         program.types.field_info(&record.ty, "value"),
@@ -5603,9 +5647,7 @@ fn resolves_named_enum_object_type_and_initializer() {
     let TypedStatement::Decl(decls) = &function.body[0] else {
         panic!("expected declaration statement");
     };
-    let TypedExternalDecl::Global(global) = &typed_program.declarations[0] else {
-        panic!("expected global declaration");
-    };
+    let [global] = typed_globals(&typed_program);
     assert!(matches!(global.ty, Type::Enum(_)));
     assert_eq!(decls[0].ty, global.ty);
     assert_eq!(
@@ -5635,14 +5677,7 @@ fn resolves_standalone_enum_definition_before_use() {
 #[test]
 fn anonymous_enum_definitions_have_distinct_ids() {
     let program = check_source("enum { A } a; enum { B } b; int main() { return 0; }");
-    let [
-        TypedExternalDecl::Global(a),
-        TypedExternalDecl::Global(b),
-        ..,
-    ] = program.declarations.as_slice()
-    else {
-        panic!("expected two global declarations");
-    };
+    let [a, b] = typed_globals(&program);
     let (Type::Enum(first), Type::Enum(second)) = (&a.ty, &b.ty) else {
         panic!("expected enum types");
     };
@@ -5654,9 +5689,7 @@ fn anonymous_enum_definitions_have_distinct_ids() {
 #[test]
 fn rv32_enum_has_signed_int_properties_and_promotes_to_int() {
     let program = check_source("enum Color { RED } color; int main() { return 0; }");
-    let TypedExternalDecl::Global(global) = &program.declarations[0] else {
-        panic!("expected global declaration");
-    };
+    let [global] = typed_globals(&program);
     let ty = &global.ty;
     assert!(matches!(ty, Type::Enum(_)));
     assert_eq!(ty.integer_properties(), Type::Int.integer_properties());
@@ -6285,9 +6318,7 @@ fn rejects_zero_length_array_declaration() {
 #[test]
 fn resolves_array_bounds_from_enum_constants_and_arithmetic() {
     let program = check_source("enum { LIMIT = 7 }; int data[LIMIT + 1]; int main() { return 0; }");
-    let TypedExternalDecl::Global(global) = &program.declarations[0] else {
-        panic!("expected global declaration");
-    };
+    let [global] = typed_globals(&program);
     assert_eq!(
         global.ty,
         Type::Array {
@@ -6646,9 +6677,17 @@ fn rejects_store_to_const_object() {
     check_source_err("int main(void) { const int x = 0; x = 1; return x; }");
 }
 
+// C23: 6.7.2/extern-array
+#[test]
+#[ignore = "an extern array without a bound is rejected before a later definition can complete it"]
+fn extern_array_accepts_bound_from_later_definition() {
+    check_source(
+        "extern int table[]; int table[2] = { 1, 2 }; int main(void) { return table[1]; }",
+    );
+}
+
 // C23: 6.9.3/tentative
 #[test]
-#[ignore = "compatible tentative definitions are rejected as duplicates"]
 fn accepts_repeated_tentative_definitions() {
     check_source("int x; int x; int main(void) { return x; }");
 }

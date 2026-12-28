@@ -11,7 +11,7 @@ domain = "language"
 "6.9.2/parameters" = "Bind named parameters and reject redeclarations in function scope."
 "6.9.2/definitions" = "Match prototypes and definitions including void aliases."
 "6.9.3/objects" = "Initialize and update file-scope scalar objects."
+"6.9.3/tentative" = "Merge repeated tentative definitions of a complete object and preserve an explicit initializer."
 
 [gap]
 "6.9.2/unnamed" = "Permit unused unnamed parameters in function definitions."
-"6.9.3/tentative" = "Merge compatible tentative definitions in one translation unit."

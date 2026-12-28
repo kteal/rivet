@@ -31,15 +31,24 @@ pub struct TypedFunction {
     pub body: Vec<TypedStatement>,
     pub linkage: Linkage,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GlobalDefinition {
+    Declaration,
+    ZeroInitialized,
+    Initialized(GlobalInitializer),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedGlobalDecl {
     pub id: GlobalId,
     pub ty: Type,
     pub name: String,
     pub name_span: Span,
-    pub init: Option<GlobalInitializer>,
+    pub definition: GlobalDefinition,
     pub linkage: Linkage,
 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedParam {
     pub id: LocalId,

@@ -44,6 +44,28 @@ fn run_probe(source: &str, harness: &str) -> i32 {
         .expect("probe terminated by a signal")
 }
 
+// C23: 6.7.2/extern-object
+#[test]
+fn reads_extern_object_defined_in_another_file() {
+    let status = run_probe(
+        "extern int counter; int main(void) { return counter; }",
+        ".data
+         .globl counter
+         counter: .word 42
+         .text
+         .globl _start
+         _start:
+             .option push
+             .option norelax
+             la gp, __global_pointer$
+             .option pop
+             call main
+             li a7, 93
+             ecall\n",
+    );
+    assert_eq!(status, 42);
+}
+
 // ABI: ABI.1/saved
 #[test]
 fn preserves_saved_registers_across_nested_call() {

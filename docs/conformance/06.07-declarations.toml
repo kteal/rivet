@@ -67,6 +67,7 @@ domain = "language"
 "6.7.11p11/zero" = "Zero-initialize static integers and struct arrays."
 "6.7.11p15/strings" = "Initialize explicit and inferred character arrays from strings."
 "6.7.11p22/tail" = "Zero-fill omitted elements of local and global arrays."
+"6.7.2/extern-object" = "Reference a complete file-scope extern object defined in another file without allocating storage here."
 
 [partial]
 "6.7.2/storage" = "Recognize file-scope static and function extern specifiers."
@@ -74,7 +75,7 @@ domain = "language"
 "6.7.11p12/scalar" = "Convert scalar expression initializers to object type."
 
 [gap]
-"6.7.2/extern-object" = "Leave storage undefined for a file-scope extern object declaration without an initializer or prior definition."
+"6.7.2/extern-array" = "Complete a boundless extern array declaration with a later sized definition."
 
 [unimplemented]
 "6.7.2/static-local" = "Preserve block-scope static objects across calls."

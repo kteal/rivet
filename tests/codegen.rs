@@ -131,10 +131,10 @@ fn generates_multiple_functions() {
 
 // C23: 6.7.2/extern-object
 #[test]
-#[ignore = "file-scope extern declarations currently emit object definitions"]
 fn extern_object_declaration_leaves_storage_to_the_defining_file() {
     let asm = generate_source("extern int counter; int main(void) { return counter; }");
     assert!(asm.contains("la a0, counter"));
+    assert!(!asm.lines().any(|line| line.trim() == ".data"), "{asm}");
     assert!(!asm.lines().any(|line| line.trim() == "counter:"), "{asm}");
 }
 

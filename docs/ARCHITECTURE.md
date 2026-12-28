@@ -158,11 +158,16 @@ adjustment turns an array into a pointer to its element and a function into
 a pointer to that function. For `int m[2][3]`, the element is a row of
 three integers.
 
-The second pass checks function bodies and global initializers. Typedefs
-and prototypes have already supplied their type information. Each file-scope
-object declaration currently produces a typed global, including an uninitialized
-`extern` declaration. This causes Rivet to allocate storage even when another
-translation unit should provide it.
+Each global object receives a `GlobalId` that indexes the checker's vector of
+global symbols. The first pass merges declarations of the same object under
+that ID. The second pass checks function bodies and evaluates explicit
+initializers. Finalization produces one `TypedGlobalDecl` per object in order
+of first declaration.
+
+For example, `int x; extern int x; int x = 42;` produces one initialized
+definition. A tentative definition such as `int y;` becomes zero-initialized
+if no explicit definition appears. A declaration alone, such as
+`extern int z;`, gives codegen a name for references but emits no storage.
 
 ### When an expression needs an address
 

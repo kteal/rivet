@@ -2516,3 +2516,15 @@ fn qemu_infers_global_and_local_array_bounds_from_lists() {
         1,
     );
 }
+
+// C23: 6.9.3/tentative, 6.7.2/storage
+#[test]
+fn qemu_merges_tentative_and_initialized_definitions() {
+    run_qemu_case(
+        "merged-globals",
+        "int x; extern int x = 42; int x;
+         int y; int y;
+         int main(void) { return x + y; }",
+        42,
+    );
+}

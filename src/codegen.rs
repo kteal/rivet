@@ -1,9 +1,9 @@
 use crate::ast::{BinaryOp, MemberAccessKind, UnaryOp};
 use crate::diagnostics::{Diagnostic, ErrorKind};
 use crate::typed_ast::{
-    GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
-    TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram,
-    TypedStatement,
+    GlobalDefinition, GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr,
+    TypedExprKind, TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer,
+    TypedProgram, TypedStatement,
 };
 use crate::types::{IntegerProperties, IntegerRank, Type, TypeTable};
 use std::collections::HashMap;
@@ -346,7 +346,7 @@ impl<'a> Codegen<'a> {
         }
     }
 
-    fn emit_global(&mut self, global: &TypedGlobalDecl) {
+    fn emit_global(&mut self, global: &TypedGlobalDecl, initializer: Option<&GlobalInitializer>) {
         if global.linkage == Linkage::External {
             self.emit_line(format_args!(".globl {}", global.name));
         }
@@ -355,11 +355,11 @@ impl<'a> Codegen<'a> {
 
         match &global.ty {
             ty if ty.is_scalar() => {
-                let value = global_init_int_value(global.init.as_ref());
+                let value = global_init_int_value(initializer);
                 self.emit_global_scalar_value(ty, value);
             }
             Type::Array { element, len } => {
-                self.emit_global_array(element, *len, global.init.as_ref());
+                self.emit_global_array(element, *len, initializer);
             }
             Type::Struct(_) => {
                 self.emit_line(format_args!(".zero {}", self.types.size(&global.ty)));
@@ -1233,11 +1233,16 @@ impl<'a> Codegen<'a> {
 
         for decl in &program.declarations {
             if let TypedExternalDecl::Global(global) = decl {
+                let init = match &global.definition {
+                    GlobalDefinition::Declaration => continue,
+                    GlobalDefinition::ZeroInitialized => None,
+                    GlobalDefinition::Initialized(init) => Some(init),
+                };
                 if !emitted_section {
                     self.emit(format_args!(".data\n"));
                     emitted_section = true;
                 }
-                self.emit_global(global);
+                self.emit_global(global, init);
             }
         }
 

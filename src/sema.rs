@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     BinaryOp, DeclarationGroup, Declarator, DeclaratorKind, Enumerator, Expr, ExternalDecl,
-    FunctionDef, InitDeclarator, Initializer, IntLiteralBase, IntLiteralSuffix, MemberAccessKind,
-    ParamDecl, ParsedType, Program, Statement, StorageClass, UnaryOp,
+    FunctionDef, Initializer, IntLiteralBase, IntLiteralSuffix, MemberAccessKind, ParamDecl,
+    ParsedType, Program, Statement, StorageClass, UnaryOp,
 };
 use crate::diagnostics::{Callee, Diagnostic, ErrorKind};
 use crate::source::Span;
@@ -13,9 +13,9 @@ use crate::types::{
 };
 
 use crate::typed_ast::{
-    GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
-    TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl,
-    TypedParam, TypedProgram, TypedStatement,
+    GlobalDefinition, GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr,
+    TypedExprKind, TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer,
+    TypedLocalDecl, TypedParam, TypedProgram, TypedStatement,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,22 +37,51 @@ struct LocalSymbol {
     ty: Type,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct GlobalSymbol {
-    id: GlobalId,
-    ty: Type,
-    linkage: Linkage,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ObjectDefinition {
+    Declaration,
+    Tentative,
+    Defined,
+}
+
+impl ObjectDefinition {
+    const fn classify(storage_class: Option<StorageClass>, has_initializer: bool) -> Self {
+        match (storage_class, has_initializer) {
+            (_, true) => Self::Defined,
+            (Some(StorageClass::Extern), false) => Self::Declaration,
+            _ => Self::Tentative,
+        }
+    }
+
+    const fn merge(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Defined, Self::Defined) => None,
+            (Self::Defined, _) | (_, Self::Defined) => Some(Self::Defined),
+            (Self::Tentative, _) | (_, Self::Tentative) => Some(Self::Tentative),
+            _ => Some(Self::Declaration),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum ObjectSymbol {
-    Local(LocalSymbol),
-    Global(GlobalSymbol),
+struct GlobalSymbol {
+    name: String,
+    name_span: Span,
+    ty: Type,
+    linkage: Linkage,
+    definition: ObjectDefinition,
+    initializer: Option<GlobalInitializer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedObject {
+    id: ObjectId,
+    ty: Type,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum GlobalOrdinarySymbol {
-    GlobalObject(GlobalSymbol),
+    GlobalObject(GlobalId),
     Function(FunctionInfo),
     EnumConstant(i64),
     Typedef(Type),
@@ -71,21 +100,6 @@ enum TagSymbol {
     Enum(EnumId),
 }
 
-impl ObjectSymbol {
-    const fn ty(&self) -> &Type {
-        match self {
-            Self::Local(symbol) => &symbol.ty,
-            Self::Global(symbol) => &symbol.ty,
-        }
-    }
-
-    const fn id(&self) -> ObjectId {
-        match self {
-            Self::Local(symbol) => ObjectId::Local(symbol.id),
-            Self::Global(symbol) => ObjectId::Global(symbol.id),
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SwitchContext {
     cases: HashSet<i64>,
@@ -102,7 +116,7 @@ struct Scope {
 struct Checker {
     scopes: Vec<Scope>,
     next_local_id: usize,
-    next_global_id: usize,
+    globals: Vec<GlobalSymbol>,
     loop_depth: usize,
     current_function_return_type: Option<Type>,
     global_symbols: HashMap<String, GlobalOrdinarySymbol>,
@@ -115,7 +129,7 @@ impl Checker {
         Self {
             scopes: vec![Scope::default()],
             next_local_id: 0,
-            next_global_id: 0,
+            globals: vec![],
             loop_depth: 0,
             current_function_return_type: None,
             global_symbols: HashMap::new(),
@@ -127,12 +141,6 @@ impl Checker {
     const fn new_local_id(&mut self) -> LocalId {
         let id = LocalId(self.next_local_id);
         self.next_local_id += 1;
-        id
-    }
-
-    const fn new_global_id(&mut self) -> GlobalId {
-        let id = GlobalId(self.next_global_id);
-        self.next_global_id += 1;
         id
     }
 
@@ -265,22 +273,29 @@ impl Checker {
             .find_map(|scope| scope.tags.get(name))
     }
 
-    fn resolve_object(&self, name: &str, span: Span) -> Result<ObjectSymbol, Diagnostic> {
+    fn resolve_object(&self, name: &str, span: Span) -> Result<ResolvedObject, Diagnostic> {
         match self.lookup_local(name) {
-            Some(LocalOrdinarySymbol::Object(local)) => Ok(ObjectSymbol::Local(local.clone())),
+            Some(LocalOrdinarySymbol::Object(local)) => Ok(ResolvedObject {
+                id: ObjectId::Local(local.id),
+                ty: local.ty.clone(),
+            }),
             Some(_) => Err(ErrorKind::NotAnObject {
                 name: name.to_string(),
             }
             .at(span)),
-            None => self
-                .resolve_global_object(name, span)
-                .map(ObjectSymbol::Global),
+            None => self.resolve_global_object(name, span).map(|id| {
+                let ty = self.globals[id.0].ty.clone();
+                ResolvedObject {
+                    id: ObjectId::Global(id),
+                    ty,
+                }
+            }),
         }
     }
 
-    fn resolve_global_object(&self, name: &str, span: Span) -> Result<GlobalSymbol, Diagnostic> {
+    fn resolve_global_object(&self, name: &str, span: Span) -> Result<GlobalId, Diagnostic> {
         match self.global_symbols.get(name) {
-            Some(GlobalOrdinarySymbol::GlobalObject(global)) => Ok(global.clone()),
+            Some(GlobalOrdinarySymbol::GlobalObject(global)) => Ok(*global),
             Some(_) => Err(ErrorKind::NotAnObject {
                 name: name.to_string(),
             }
@@ -725,14 +740,32 @@ impl Checker {
         span: Span,
         ty: Type,
         linkage: Linkage,
+        definition: ObjectDefinition,
     ) -> Result<(), Diagnostic> {
         self.validate_object_type(&ty, span)?;
         match self.global_symbols.get(name) {
-            Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
-                return Err(ErrorKind::DuplicateGlobalDefinition {
-                    name: name.to_string(),
+            Some(GlobalOrdinarySymbol::GlobalObject(id)) => {
+                let symbol = &mut self.globals[id.0];
+                if ty != symbol.ty {
+                    return Err(ErrorKind::ConflictingGlobalTypes {
+                        name: name.to_string(),
+                        previous: self.types.display(&symbol.ty).to_string(),
+                        current: self.types.display(&ty).to_string(),
+                    }
+                    .at(span));
                 }
-                .at(span));
+                if linkage != symbol.linkage {
+                    return Err(ErrorKind::ConflictingGlobalLinkage {
+                        name: name.to_string(),
+                    }
+                    .at(span));
+                }
+                symbol.definition = symbol.definition.merge(definition).ok_or_else(|| {
+                    ErrorKind::DuplicateGlobalDefinition {
+                        name: name.to_string(),
+                    }
+                    .at(span)
+                })?;
             }
             Some(GlobalOrdinarySymbol::Function(_)) => {
                 return Err(ErrorKind::ObjectConflictsWithFunction {
@@ -753,11 +786,17 @@ impl Checker {
                 .at(span));
             }
             None => {
-                let id = self.new_global_id();
-                self.global_symbols.insert(
-                    name.to_string(),
-                    GlobalOrdinarySymbol::GlobalObject(GlobalSymbol { id, ty, linkage }),
-                );
+                let id = GlobalId(self.globals.len());
+                self.globals.push(GlobalSymbol {
+                    name: name.to_string(),
+                    name_span: span,
+                    ty,
+                    linkage,
+                    definition,
+                    initializer: None,
+                });
+                self.global_symbols
+                    .insert(name.to_string(), GlobalOrdinarySymbol::GlobalObject(id));
             }
         }
         Ok(())
@@ -1040,11 +1079,11 @@ impl Checker {
 
                 Ok(TypedExpr {
                     kind: TypedExprKind::Variable {
-                        id: symbol.id(),
+                        id: symbol.id,
                         name: name.clone(),
                         span: *span,
                     },
-                    ty: symbol.ty().clone(),
+                    ty: symbol.ty,
                 })
             }
             Expr::Unary {
@@ -1207,11 +1246,11 @@ impl Checker {
         if let Ok(symbol) = self.resolve_object(name, span) {
             return Ok(TypedExpr {
                 kind: TypedExprKind::Variable {
-                    id: symbol.id(),
+                    id: symbol.id,
                     name: name.to_string(),
                     span,
                 },
-                ty: symbol.ty().clone(),
+                ty: symbol.ty,
             });
         }
         if let Some(value) = self.resolve_enum_constant(name) {
@@ -2274,38 +2313,27 @@ impl Checker {
         res
     }
 
-    fn check_global_decl(
+    fn check_global_initializer(
         &mut self,
-        global: &InitDeclarator,
-    ) -> Result<TypedGlobalDecl, Diagnostic> {
-        let (name, name_span) = global.declarator.name().expect("must be named declarator");
-        let global_symbol = self.resolve_global_object(name, name_span)?;
-        let typed_init = global
-            .initializer
-            .as_ref()
-            .map(|init| self.check_initializer(&global_symbol.ty, name_span, init))
-            .transpose()?;
-        let global_init = match &typed_init {
-            Some(TypedInitializer::Expr(expr)) => Some(GlobalInitializer::Scalar(
+        id: GlobalId,
+        name_span: Span,
+        initializer: &Initializer,
+    ) -> Result<GlobalInitializer, Diagnostic> {
+        let symbol = &self.globals[id.0];
+        let ty = symbol.ty.clone();
+        let typed_init = self.check_initializer(&ty, name_span, initializer)?;
+        match &typed_init {
+            TypedInitializer::Expr(expr) => Ok(GlobalInitializer::Scalar(
                 TypedExpr::eval_global_initializer(expr)?,
             )),
-            Some(TypedInitializer::List(exprs)) => {
+            TypedInitializer::List(exprs) => {
                 let values = exprs
                     .iter()
                     .map(TypedExpr::eval_global_initializer)
                     .collect::<Result<Vec<_>, _>>()?;
-                Some(GlobalInitializer::List(values))
+                Ok(GlobalInitializer::List(values))
             }
-            None => None,
-        };
-        Ok(TypedGlobalDecl {
-            id: global_symbol.id,
-            ty: global_symbol.ty,
-            name: name.to_string(),
-            name_span,
-            init: global_init,
-            linkage: global_symbol.linkage,
-        })
+        }
     }
 
     fn check_main_function(&self, span: Span) -> Result<(), Diagnostic> {
@@ -2327,7 +2355,7 @@ impl Checker {
                 let symbol = self.global_symbols.get(name);
                 match symbol {
                     Some(GlobalOrdinarySymbol::Function(func)) => func.linkage,
-                    Some(GlobalOrdinarySymbol::GlobalObject(obj)) => obj.linkage,
+                    Some(GlobalOrdinarySymbol::GlobalObject(id)) => self.globals[id.0].linkage,
                     _ => Linkage::External,
                 }
             }
@@ -2367,7 +2395,9 @@ impl Checker {
                         decl.initializer.as_ref(),
                         name_span,
                     )?;
-                    self.declare_global(name, name_span, completed_ty, linkage)?;
+                    let definition =
+                        ObjectDefinition::classify(group.storage_class, decl.initializer.is_some());
+                    self.declare_global(name, name_span, completed_ty, linkage, definition)?;
                 }
             }
         }
@@ -2429,18 +2459,40 @@ pub fn check(program: &Program) -> Result<TypedProgram, Diagnostic> {
                     continue;
                 }
                 for init_decl in &group.declarators {
-                    let (name, _) = init_decl
+                    let Some(initializer) = &init_decl.initializer else {
+                        continue;
+                    };
+                    let (name, name_span) = init_decl
                         .declarator
                         .name()
                         .expect("expect named declarator");
-                    let symbol = checker.global_symbols.get(name);
-                    if let Some(GlobalOrdinarySymbol::GlobalObject(_)) = symbol {
-                        let typed_global_decl = checker.check_global_decl(init_decl)?;
-                        declarations.push(TypedExternalDecl::Global(typed_global_decl));
-                    }
+                    let id = checker.resolve_global_object(name, name_span)?;
+                    let typed_init =
+                        checker.check_global_initializer(id, name_span, initializer)?;
+                    checker.globals[id.0].initializer = Some(typed_init);
                 }
             }
         }
+    }
+
+    for (i, symbol) in checker.globals.into_iter().enumerate() {
+        let typed_def = match symbol.definition {
+            ObjectDefinition::Declaration => GlobalDefinition::Declaration,
+            ObjectDefinition::Tentative => GlobalDefinition::ZeroInitialized,
+            ObjectDefinition::Defined => GlobalDefinition::Initialized(
+                symbol
+                    .initializer
+                    .expect("defined global should have an initializer"),
+            ),
+        };
+        declarations.push(TypedExternalDecl::Global(TypedGlobalDecl {
+            id: GlobalId(i),
+            ty: symbol.ty,
+            name: symbol.name,
+            name_span: symbol.name_span,
+            definition: typed_def,
+            linkage: symbol.linkage,
+        }));
     }
 
     Ok(TypedProgram {
