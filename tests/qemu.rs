@@ -2528,3 +2528,66 @@ fn qemu_merges_tentative_and_initialized_definitions() {
         42,
     );
 }
+
+// C23: 5.2.5.2/limits
+#[test]
+fn qemu_translates_nested_blocks_and_large_identifier_sets() {
+    use std::fmt::Write;
+
+    let mut source = "#if 1\n".repeat(63);
+    for i in 0..4095 {
+        writeln!(source, "#define M{i} {i}").unwrap();
+    }
+    // main contributes the last external identifier and the outermost block.
+    for i in 0..4094 {
+        writeln!(source, "int g{i};").unwrap();
+    }
+    source.push_str("int main(void) {\n");
+    for i in 0..511 {
+        writeln!(source, "int b{i};").unwrap();
+    }
+    source.push_str(&"{\n".repeat(126));
+    source.push_str("g0 = M0; g4093 = M4094; b0 = g0; b510 = g4093; return ");
+    source.push_str(&"(".repeat(63));
+    source.push_str("b510 - b0 == 4094 ? 42 : 1");
+    source.push_str(&")".repeat(63));
+    source.push_str(";\n");
+    source.push_str(&"}\n".repeat(127));
+    source.push_str(&"#endif\n".repeat(63));
+    run_qemu_case("translation-limits", &source, 42);
+}
+
+// C23: 6.5.16p6/void
+#[test]
+fn qemu_void_conditional_performs_only_selected_calls() {
+    run_qemu_case(
+        "conditional-void",
+        "int n;
+         void left(void) { n = n * 10 + 4; }
+         void right(void) { n = n * 10 + 2; }
+         int main(void) { 1 ? left() : right(); 0 ? left() : right(); return n; }",
+        42,
+    );
+}
+
+// C23: 5.2.4/signals
+#[test]
+fn qemu_raised_signal_reenters_function_with_independent_locals() {
+    run_qemu_libc_file("tests/programs/hosted/reentry.c", 42);
+}
+
+// C23: 7.24/allocation
+#[test]
+fn qemu_realloc_preserves_bytes_and_accepts_free() {
+    run_qemu_libc_file("tests/programs/hosted/allocation.c", 42);
+}
+
+// C23: 5.2.3/display
+#[test]
+fn qemu_putchar_writes_display_control_bytes() {
+    let output = run_qemu_libc_file_with_args("tests/programs/hosted/display.c", 0, &[]);
+    let bytes = output
+        .strip_suffix("0\n")
+        .expect("missing runner exit status");
+    assert_eq!(bytes.as_bytes(), b"A\x07\x08\x0c\n\r\t\x0bB");
+}

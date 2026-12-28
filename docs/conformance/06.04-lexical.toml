@@ -45,6 +45,7 @@ domain = "language"
 [gap]
 "6.4.4.2/octal" = "Interpret a leading zero as octal."
 "6.4.4.2/binary" = "Accept binary constants with a 0b prefix."
+"6.4.8/numbers" = "Defer numeric conversion until preprocessing has discarded unused macro arguments."
 
 [unimplemented]
 "6.4.2.1/unicode" = "Recognize extended Unicode identifiers."
@@ -56,6 +57,3 @@ domain = "language"
 "6.4.4.6/nullptr" = "Recognize the nullptr constant."
 "6.4.5/prefixes" = "Support wide and UTF-prefixed literals."
 "6.4.6/digraphs" = "Accept alternative punctuator spellings."
-
-[unaudited]
-"6.4.8/numbers" = "Preserve preprocessing numbers until token conversion."

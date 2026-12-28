@@ -606,14 +606,17 @@ fn lexes_char_literal_escapes() {
     );
 }
 
-// C23: 6.4.4.5/simple
+// C23: 6.4.4.5/simple, 5.2.3/display
 #[test]
 fn simple_escapes_decode_identically_in_character_and_string_literals() {
     for (escape, byte) in [
         (r"\a", 7),
         (r"\b", 8),
-        (r"\f", 12),
+        (r"\t", 9),
+        (r"\n", 10),
         (r"\v", 11),
+        (r"\f", 12),
+        (r"\r", 13),
         (r"\?", b'?'),
     ] {
         let source = format!(r#"'{escape}' "{escape}""#);
@@ -1277,4 +1280,13 @@ fn lexes_short_only_as_a_complete_keyword() {
             TokenKind::Eof,
         ]
     );
+}
+
+// C23: 5.2.2/multibyte
+#[test]
+fn utf8_comment_keeps_following_token_at_its_byte_offset() {
+    let source = "/* é漢 */int";
+    let tokens = lex_with_struct(source).unwrap();
+    assert_eq!(tokens[0].kind, TokenKind::KwInt);
+    assert_eq!(&source[tokens[0].span.start..tokens[0].span.end], "int");
 }

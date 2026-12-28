@@ -33,13 +33,11 @@ domain = "language"
 [partial]
 "6.2.5/integers" = "Model signed and unsigned integer families through long."
 "6.2.6.2/representations" = "Verify integer representations through narrow signed conversions."
+"6.2.7/composite" = "Combine known and unknown outer array bounds in either order. Bounds nested inside pointer elements still conflict."
 
 [gap]
 "6.2.1/hiding" = "Hide a global function behind a nearer typedef."
 
 [unimplemented]
 "6.2.4/thread" = "Provide thread storage duration."
-
-[unaudited]
-"6.2.7/composite" = "Form composite array types across compatible redeclarations."
-"6.2.9/encodings" = "Distinguish execution encodings for prefixed literals."
+"6.2.9/encodings" = "Distinguish wide and UTF literal encodings for prefixed literals."

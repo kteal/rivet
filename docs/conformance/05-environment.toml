@@ -36,6 +36,10 @@ domain = "language"
 
 [partial]
 "5.2.1/characters" = "Handle ASCII source characters within the basic character set."
+"5.2.2/multibyte" = "Accept UTF-8 in comments. Ordinary strings require ASCII."
+"5.2.3/display" = "Write seven distinct display control bytes. Device behavior is untested."
+"5.2.4/signals" = "Preserve locals and return values during synchronous signal re-entry. Asynchronous delivery is untested."
+"5.2.5.2/limits" = "Meet selected nesting and identifier limits. Calls allow only eight arguments."
 
 [unimplemented]
 "5.1.1.1/separate" = "Link independently translated units through the compiler driver."
@@ -43,9 +47,3 @@ domain = "language"
 "5.2.5.3.1/limits" = "Expose target numerical limits through the required headers."
 "5.2.5.3.3/floating" = "Provide standard floating representations and limits."
 "5.2.5.3.4/decimal" = "Describe decimal floating limits when supported."
-
-[unaudited]
-"5.2.2/multibyte" = "Recognize multibyte source and execution characters."
-"5.2.3/display" = "Account for execution character display semantics."
-"5.2.4/signals" = "Document translation assumptions around asynchronous interrupts."
-"5.2.5.2/limits" = "Exercise minimum translation limits for nesting and identifier counts."

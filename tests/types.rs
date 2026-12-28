@@ -201,6 +201,7 @@ fn composite_type_preserves_equal_types_and_rejects_different_scalars() {
     assert_eq!(Type::Int.composite_type(&Type::Char), None);
 }
 
+// C23: 6.2.7/composite
 #[test]
 fn composite_array_type_keeps_the_known_bound_in_either_order() {
     let unknown = Type::IncompleteArray {
@@ -214,6 +215,7 @@ fn composite_array_type_keeps_the_known_bound_in_either_order() {
     assert_eq!(known.composite_type(&unknown), Some(known));
 }
 
+// C23: 6.2.7/composite
 #[test]
 fn composite_array_type_rejects_conflicting_elements_or_bounds() {
     let known = Type::Array {

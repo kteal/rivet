@@ -806,3 +806,25 @@ fn token_preprocessing_preserves_quoted_header_location_on_failure() {
     assert_eq!(location.path, header);
     assert_eq!((location.line, location.column), (2, 1));
 }
+
+// C23: 6.4.8/numbers
+#[test]
+#[ignore = "the lexer validates integer literals before unused arguments are discarded"]
+fn discarded_macro_argument_can_contain_a_preprocessing_number() {
+    assert_eq!(
+        preprocess_kinds("#define DROP(x) 42\nDROP(0x)\n"),
+        preprocess_kinds("42\n")
+    );
+}
+
+// C23: 6.10.10.3/environment
+#[test]
+fn leaves_optional_wide_character_environment_macros_undefined() {
+    for name in ["__STDC_ISO_10646__", "__STDC_MB_MIGHT_NEQ_WC__"] {
+        assert_eq!(
+            preprocess_kinds(&format!("#ifdef {name}\nint claimed;\n#endif\n")),
+            vec![TokenKind::Eof],
+            "{name}"
+        );
+    }
+}

@@ -40,6 +40,7 @@ domain = "language"
 "6.10.2/conditions" = "Evaluate integer macros, logic and comparisons in #if."
 "6.10.3/angle" = "Resolve angle includes against reduced fixture headers."
 "6.10.5.4/rescan" = "Rescan nested replacement lists."
+"6.10.10.3/environment" = "Leave both optional environment macros undefined. Wide characters are unsupported."
 
 [gap]
 "6.10.2/arithmetic" = "Evaluate integer addition in #if expressions."
@@ -59,8 +60,5 @@ domain = "language"
 "6.10.7/diagnostics" = "Implement #error and #warning directives."
 "6.10.8/pragma" = "Recognize standard pragma directives."
 "6.10.10.2/predefined" = "Expand mandatory macros such as __FILE__ and __LINE__."
+"6.10.10.4/features" = "Report target facilities through conditional feature macros such as __STDC_NO_VLA__."
 "6.10.11/pragma" = "Translate the _Pragma operator."
-
-[unaudited]
-"6.10.10.3/environment" = "Document the execution environment macros."
-"6.10.10.4/features" = "Check conditional feature macros against target facilities."

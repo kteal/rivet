@@ -6709,7 +6709,7 @@ fn sizeof_extern_array_requires_a_known_bound() {
     assert_eq!(err.kind, ErrorKind::SizeofIncomplete { ty: "int[]".into() });
 }
 
-// C23: 6.7.2/extern-array
+// C23: 6.7.2/extern-array, 6.2.7/composite
 #[test]
 fn extern_array_accepts_bound_from_later_definition() {
     check_source(
@@ -6799,4 +6799,39 @@ fn rejects_initializers_on_function_declarations() {
         let err = check_source_err(source);
         assert_eq!(err.code(), ErrorCode::FunctionInitializer);
     }
+}
+
+// C23: 6.5.16p6/void
+#[test]
+fn conditional_with_two_void_calls_has_void_type() {
+    let program = check_source(
+        "void left(void); void right(void);
+         int main(void) { 1 ? left() : right(); return 0; }",
+    );
+    let expr = statement_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(expr.ty, Type::Void);
+}
+
+// C23: 6.5.16p7/qualifiers
+#[test]
+#[ignore = "the conditional result loses the const qualifier on the pointed-to type"]
+fn conditional_pointer_preserves_const_from_either_operand() {
+    for operands in ["p : q", "q : p"] {
+        check_source_err(&format!(
+            "int main(void) {{ int x; int *p = &x; const int *q = &x;
+             *(1 ? {operands}) = 1; return 0; }}"
+        ));
+    }
+}
+
+// C23: 6.2.7/composite
+#[test]
+#[ignore = "composite types are not formed recursively through pointer elements"]
+fn composite_array_type_combines_pointee_bounds() {
+    let program = check_source(
+        "extern int (*rows[2])[]; extern int (*rows[2])[3];
+         int main(void) { return sizeof *rows[0]; }",
+    );
+    let size = typed_return_expr(&first_typed_function(&program).body[0]);
+    assert_eq!(size.eval_integer_constant_expr(), Ok(12));
 }
