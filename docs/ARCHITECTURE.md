@@ -11,10 +11,10 @@ flowchart TD
     parse -->|Program| check["check"]
     check -->|TypedProgram| gen["generate"]
     gen --> asm["RV32IM assembly on stdout"]
-    pp -.->|SourceMap| diag["Driver diagnostics on stderr"]
-    parse -.->|ParseError| diag
-    check -.->|SemanticError| diag
-    gen -.->|CodegenError| diag
+    pp -.->|PreprocessFileError| diag["Driver diagnostics on stderr"]
+    parse -.->|Diagnostic| diag
+    check -.->|Diagnostic| diag
+    gen -.->|Diagnostic| diag
 ```
 
 The typed syntax tree is the last representation before assembly. Frame
@@ -58,11 +58,11 @@ of byte offsets within its spliced text. Keeping offsets on syntax nodes
 lets the parser and semantic checker identify the offending operator or
 identifier without calculating line and column numbers.
 
-- On success, preprocessing returns a `PreprocessedFile` containing tokens
-  and the source map. The driver uses the map to locate later errors, even
-  when the offending token came from a header.
-- If lexing or preprocessing fails, the error carries the source context
-  needed by the driver. An I/O failure carries the path and an error message.
+The driver lends its source map to preprocessing and keeps it even if
+processing a header fails. All stages report [numbered diagnostics](DIAGNOSTICS.md)
+with a kind and span. The driver uses the map to render the location.
+An unreadable root file has no span, so `PreprocessFileError` also has an
+I/O variant that carries the path and underlying error.
 
 The preprocessor expands macros and selects active branches before parsing.
 Its `#if` evaluator works on preprocessing tokens, where names such as
@@ -140,9 +140,10 @@ That makes `a ? b : c ? d : e` group as `a ? b : (c ? d : e)`.
 
 The [semantic checker](../src/sema.rs) resolves names, checks operations, and
 builds a [`TypedProgram`](../src/typed_ast.rs). Local scopes and file-scope
-symbols distinguish shadowed objects. Struct and enum tags have separate
-lookup tables. The checker also tracks the current return type, loop depth,
-and enclosing switches to validate statements in context.
+symbols distinguish shadowed objects. Each scope has a tag table shared by
+structs and enums, separate from ordinary names. The checker also tracks the
+current return type, loop depth, and enclosing switches to validate statements
+in context.
 
 Object references carry a `LocalId` or `GlobalId`. In the example, both uses
 of `i` refer to the same local slot. Code generation can find the slot by ID
@@ -157,9 +158,11 @@ adjustment turns an array into a pointer to its element and a function into
 a pointer to that function. For `int m[2][3]`, the element is a row of
 three integers.
 
-The second pass checks function bodies and global initializers. It uses the
-registered symbols to emit typed globals only for objects. Typedefs and
-prototypes have already supplied their type information.
+The second pass checks function bodies and global initializers. Typedefs
+and prototypes have already supplied their type information. Each file-scope
+object declaration currently produces a typed global, including an uninitialized
+`extern` declaration. This causes Rivet to allocate storage even when another
+translation unit should provide it.
 
 ### When an expression needs an address
 
@@ -186,7 +189,11 @@ array is invalid. The checker has separate paths for these two questions.
 ## Types, layout, and conversions
 
 [`types.rs`](../src/types.rs) defines the target's type rules.
-`Type::size`, `Type::align`, and `Type::field_info` supply the layout facts
+A `Type::Struct` or `Type::Enum` holds a `StructId` or `EnumId`. The checker
+stores definitions in a `TypeTable` and passes it to code generation with
+the `TypedProgram`. Completing a forward-declared struct keeps its ID.
+
+`TypeTable::size`, `TypeTable::align`, and `TypeTable::field_info` supply the layout facts
 used for array indexing, struct members, global storage, and stack slots.
 Struct layout aligns each field and rounds the final size up to the largest
 field alignment so consecutive array elements stay aligned.
@@ -195,12 +202,13 @@ field alignment so consecutive array elements stay aligned.
 width answer different questions. On RV32, `int` and `long` both occupy
 four bytes, but `long` has higher rank.
 
-- `Type::promoted` promotes the supported character and short types to
-  `int`. All their values fit in a signed 32-bit integer.
+- `Type::promoted` promotes Boolean, character, short and enum types to
+  `int` on this target.
 - `Type::usual_arithmetic_type` promotes both operands before selecting a
   common type using rank, signedness, and representable range.
 - `IntegerProperties::convert_value` keeps the destination's low bits and
-  interprets them according to its signedness.
+  interprets them according to its signedness. Conversion to `bool` tests
+  the entire value for zero, so even 256 becomes 1.
 
 `check_binary_op_types` distinguishes the type used to perform an operation
 from the type of its result. For `unsigned int x` and `int y`, the comparison
@@ -215,8 +223,8 @@ has type `unsigned short` before conversion for the return.
 ## Constant evaluation and initialization
 
 The [integer constant evaluator](../src/const_eval.rs) operates on typed
-expressions. Semantic analysis invokes it for enumerators, case labels, and
-global integer initializers. Null pointer constant checks also use it to
+expressions. Semantic analysis invokes it for array bounds, enumerators,
+case labels and global integer initializers. Null pointer constant checks also use it to
 recognize integer expressions that evaluate to zero.
 
 ```mermaid
@@ -272,7 +280,8 @@ multiple of 16. The example needs one 16-byte frame.
 | −12 | Local `i` |
 | −16 | Padding |
 
-Temporary pushes move `sp` while `s0` keeps local offsets stable. For a call,
+Each temporary push reserves 16 bytes to keep `sp` aligned, while `s0` keeps
+local offsets stable. For a call,
 Rivet evaluates arguments into temporary stack storage, then pops them in
 reverse order into the corresponding registers `a0` through `a7`. The callee
 copies its parameters into frame slots. Supporting more arguments will

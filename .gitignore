@@ -24,6 +24,7 @@ target
 !README.md
 !/docs/ARCHITECTURE.md
 !/docs/CONFORMANCE.md
+!/docs/DIAGNOSTICS.md
 
 tests/*
 !tests/**/*.rs

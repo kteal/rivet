@@ -6,9 +6,8 @@ use rivet::ast::{
     MemberAccessKind, Statement, UnaryOp,
 };
 use rivet::ast::{Declarator, DeclaratorKind, ParamDecl, ParsedType};
-use rivet::lexer::lex;
+use rivet::diagnostics::{Diagnostic, ErrorCode, ErrorKind};
 use rivet::parser::parse;
-use rivet::preprocess::preprocess;
 use rivet::source::DUMMY_FILE_ID;
 
 fn typedef_name(name: &str, start: usize) -> ParsedType {
@@ -28,14 +27,12 @@ fn array_bound(value: u64, start: usize) -> Expr {
 }
 
 fn parse_source(source: &str) -> rivet::ast::Program {
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
+    let tokens = common::preprocess_source(source).expect("preprocessing should succeed");
     parse(tokens).expect("parsing should succeed")
 }
 
-fn parse_source_err(source: &str) -> rivet::parser::ParseError {
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
+fn parse_source_err(source: &str) -> Diagnostic {
+    let tokens = common::preprocess_source(source).expect("preprocessing should succeed");
     parse(tokens).expect_err("parsing should fail")
 }
 
@@ -109,7 +106,12 @@ fn parse_errors_use_unexpected_token_span() {
         .rfind(')')
         .expect("source should contain right paren");
 
-    assert_eq!(err.message, "expected expression, found RParen");
+    assert_eq!(
+        err.kind,
+        ErrorKind::ExpectedExpression {
+            found: "RParen".into()
+        }
+    );
     assert_eq!(err.span.file_id, DUMMY_FILE_ID);
     assert_eq!(err.span.start, right_paren);
     assert_eq!(err.span.end, right_paren + 1);
@@ -121,7 +123,13 @@ fn missing_semicolon_errors_point_at_following_token() {
     let err = parse_source_err(source);
     let return_start = source.find("return").expect("source should contain return");
 
-    assert!(err.message.contains("expected Semicolon"));
+    assert_eq!(
+        err.kind,
+        ErrorKind::ExpectedToken {
+            expected: "Semicolon".into(),
+            found: "KwReturn".into()
+        }
+    );
     assert_eq!(err.span.file_id, DUMMY_FILE_ID);
     assert_eq!(err.span.start, return_start);
     assert_eq!(err.span.end, return_start + "return".len());
@@ -133,7 +141,7 @@ fn trailing_comma_errors_point_at_right_paren() {
     let err = parse_source_err(source);
     let right_paren = source.find(");").expect("source should contain );");
 
-    assert_eq!(err.message, "trailing comma");
+    assert_eq!(err.code(), ErrorCode::TrailingComma);
     assert_eq!(err.span.file_id, DUMMY_FILE_ID);
     assert_eq!(err.span.start, right_paren);
     assert_eq!(err.span.end, right_paren + 1);
@@ -555,7 +563,9 @@ fn parses_function_parameters_and_argument_lists() {
 #[test]
 fn rejects_trailing_comma_in_parameter_list() {
     assert_eq!(
-        parse_source_err("int add(int x,) { return x; }").message,
+        parse_source_err("int add(int x,) { return x; }")
+            .kind
+            .to_string(),
         "trailing comma"
     );
 }
@@ -758,7 +768,13 @@ fn conditional_requires_colon() {
     let err = parse_source_err(source);
     let semicolon = source.find(';').expect("source should contain semicolon");
 
-    assert!(err.message.contains("expected Colon"));
+    assert_eq!(
+        err.kind,
+        ErrorKind::ExpectedToken {
+            expected: "Colon".into(),
+            found: "Semicolon".into()
+        }
+    );
     assert_eq!(err.span.start, semicolon);
     assert_eq!(err.span.end, semicolon + 1);
 }
@@ -989,31 +1005,19 @@ fn parses_for_loop_clause_shapes() {
 
 #[test]
 fn rejects_malformed_control_flow_statements() {
-    assert!(
-        parse_source_err("int main() { if x return 1; }")
-            .message
-            .contains("expected LParen")
-    );
-    assert!(
-        parse_source_err("int main() { while x return 1; }")
-            .message
-            .contains("expected LParen")
-    );
-    assert!(
-        parse_source_err("int main() { do { } while (0) }")
-            .message
-            .contains("expected Semicolon")
-    );
-    assert!(
-        parse_source_err("int main() { break }")
-            .message
-            .contains("expected Semicolon")
-    );
-    assert!(
-        parse_source_err("int main() { continue }")
-            .message
-            .contains("expected Semicolon")
-    );
+    for (source, expected) in [
+        ("int main() { if x return 1; }", "LParen"),
+        ("int main() { while x return 1; }", "LParen"),
+        ("int main() { do { } while (0) }", "Semicolon"),
+        ("int main() { break }", "Semicolon"),
+        ("int main() { continue }", "Semicolon"),
+    ] {
+        let err = parse_source_err(source);
+        assert!(
+            matches!(&err.kind, ErrorKind::ExpectedToken { expected: token, .. } if token == expected),
+            "{source}: {err:?}"
+        );
+    }
 }
 
 // C23: 6.8.1/blocks
@@ -1512,7 +1516,7 @@ fn rejects_initializer_on_later_typedef_declarator() {
         "int main() { typedef int A, B = 1; }",
     ] {
         let err = parse_source_err(source);
-        assert_eq!(err.message, "typedef declarator cannot have an initializer");
+        assert_eq!(err.code(), ErrorCode::TypedefInitializer);
         let equal = source.find('=').unwrap();
         assert_eq!(err.span, common::span_from(equal, equal + 1));
     }
@@ -1659,13 +1663,13 @@ fn comma_separated_struct_fields_share_one_declaration_group() {
 #[test]
 fn rejects_initializer_on_later_struct_field() {
     let err = parse_source_err("struct Pair { int x, y = 1; };");
-    assert_eq!(err.message, "struct field cannot have initializer");
+    assert_eq!(err.code(), ErrorCode::FieldInitializer);
 }
 
 #[test]
 fn tag_declaration_alone_does_not_supply_a_struct_field() {
     let err = parse_source_err("struct Outer { struct Inner; };");
-    assert_eq!(err.message, "struct must have at least one field");
+    assert_eq!(err.code(), ErrorCode::EmptyStruct);
 }
 
 #[test]
@@ -1983,7 +1987,12 @@ fn for_init_object_name_scope_is_restored_after_loop() {
 fn rejects_duplicate_typedef_names() {
     let err = parse_source_err("typedef unsigned long uLong;\ntypedef unsigned int *uLong;");
 
-    assert_eq!(err.message, "duplicate typedef with name 'uLong'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DuplicateTypedefName {
+            name: "uLong".into()
+        }
+    );
 }
 
 // C23: 6.7.3.3/enums
@@ -2088,7 +2097,7 @@ fn parses_standalone_enum_definition() {
 fn rejects_empty_enum_definition() {
     let err = parse_source_err("enum {} value;\nint main() { return 0; }");
 
-    assert_eq!(err.message, "enum must have at least one enumerator");
+    assert_eq!(err.code(), ErrorCode::EmptyEnum);
 }
 
 // C23: 6.7.3.1/short
@@ -2216,7 +2225,12 @@ fn char_specifiers_preserve_the_character_base_type() {
 #[test]
 fn conflicting_widths_report_a_width_error() {
     let err = parse_source_err("int main(void) { short long x; }");
-    assert!(err.message.contains("width"), "{}", err.message);
+    assert_eq!(
+        err.kind,
+        ErrorKind::RepeatedSpecifier {
+            category: "type width".into()
+        }
+    );
 }
 
 // C23: 6.7.3.1/int
@@ -2248,7 +2262,7 @@ fn rejects_abstract_declarators_in_local_declarations() {
         "int main(void) { int (*)(int); }",
     ] {
         let err = parse_source_err(source);
-        assert_eq!(err.message, "expected declarator", "{source}");
+        assert_eq!(err.code(), ErrorCode::ExpectedDeclarator, "{source}");
     }
 }
 
@@ -2257,6 +2271,11 @@ fn global_typedef_conflicts_with_a_later_function_declaration() {
     let source = "typedef int Count; int Count(void); int main(void) { return 0; }";
     let err = parse_source_err(source);
     let start = source.rfind("Count").unwrap();
-    assert_eq!(err.message, "duplicate ordinary identifier 'Count'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DuplicateOrdinaryIdentifier {
+            name: "Count".into()
+        }
+    );
     assert_eq!(err.span, common::span_from(start, start + "Count".len()));
 }

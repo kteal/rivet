@@ -65,7 +65,12 @@ impl SourceFile {
             }
         }
         let line_start = self.line_starts[line_index];
-        (line_index + 1, offset - line_start + 1)
+        let column = self.text[line_start..]
+            .char_indices()
+            .take_while(|(index, _)| *index < offset - line_start)
+            .count()
+            + 1;
+        (line_index + 1, column)
     }
 }
 

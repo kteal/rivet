@@ -1,6 +1,7 @@
 use std::{iter::Peekable, str::Chars};
 
 use crate::ast::{IntLiteralBase, IntLiteralSuffix};
+use crate::diagnostics::{Diagnostic, ErrorKind};
 use crate::source::{FileId, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,12 +97,6 @@ pub struct Token {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LexError {
-    pub message: String,
-    pub span: Span,
-}
-
 struct Lexer<'a> {
     chars: Peekable<Chars<'a>>,
     tokens: Vec<Token>,
@@ -120,7 +115,7 @@ impl<'a> Lexer<'a> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn lex(&mut self) -> Result<Vec<Token>, LexError> {
+    fn lex(&mut self) -> Result<Vec<Token>, Diagnostic> {
         while let Some(ch) = self.chars.peek().copied() {
             match ch {
                 ' ' | '\r' | '\t' => {
@@ -228,7 +223,7 @@ impl<'a> Lexer<'a> {
                     let start = self.offset;
                     let ch = self.advance().unwrap();
 
-                    return Err(self.error(start, &format!("unexpected character '{ch}'")));
+                    return Err(self.error(start, ErrorKind::UnexpectedCharacter { ch }));
                 }
             }
         }
@@ -237,7 +232,7 @@ impl<'a> Lexer<'a> {
         Ok(std::mem::take(&mut self.tokens))
     }
 
-    fn lex_int_literal(&mut self) -> Result<Token, LexError> {
+    fn lex_int_literal(&mut self) -> Result<Token, Diagnostic> {
         let start = self.offset;
         let mut text = String::new();
         let mut unsigned = false;
@@ -250,7 +245,7 @@ impl<'a> Lexer<'a> {
                 text.push(self.advance().expect("peeked character should exist"));
             }
             if text.is_empty() {
-                return Err(self.error(start, &format!("expected hex digit after '0{hex_x}'")));
+                return Err(self.error(start, ErrorKind::ExpectedHexDigit { hex_x }));
             }
             IntLiteralBase::Hex
         } else {
@@ -264,15 +259,13 @@ impl<'a> Lexer<'a> {
             match self.advance() {
                 Some('u' | 'U') => {
                     if unsigned {
-                        return Err(self.error(start, "duplicate 'U' integer suffix"));
+                        return Err(self.error(start, ErrorKind::DuplicateUnsignedSuffix));
                     }
                     unsigned = true;
                 }
                 Some('l' | 'L') => {
                     if long {
-                        return Err(
-                            self.error(start, "'long long' integer suffix is not supported")
-                        );
+                        return Err(self.error(start, ErrorKind::UnsupportedLongLongSuffix));
                     }
                     long = true;
                 }
@@ -281,7 +274,7 @@ impl<'a> Lexer<'a> {
         }
 
         let value = u64::from_str_radix(&text, base.radix())
-            .map_err(|_| self.error(start, &format!("integer literal out of range: {text}")))?;
+            .map_err(|_| self.error(start, ErrorKind::IntegerLiteralOutOfRange { text }))?;
 
         Ok(Token {
             kind: TokenKind::IntLiteral {
@@ -298,7 +291,7 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn lex_octal_escape(&mut self, first: char, start: usize) -> Result<u8, LexError> {
+    fn lex_octal_escape(&mut self, first: char, start: usize) -> Result<u8, Diagnostic> {
         let mut acc = first
             .to_digit(8)
             .expect("first character must be an octal digit");
@@ -312,20 +305,17 @@ impl<'a> Lexer<'a> {
             }
         }
 
-        u8::try_from(acc).map_err(|_| self.error(start, "octal escape sequence out of range"))
+        u8::try_from(acc).map_err(|_| self.error(start, ErrorKind::OctalEscapeOutOfRange))
     }
 
-    fn lex_hex_escape(&mut self, start: usize) -> Result<u8, LexError> {
+    fn lex_hex_escape(&mut self, start: usize) -> Result<u8, Diagnostic> {
         let mut acc = 0u8;
 
         if let Some(val) = self.peek().and_then(|c| c.to_digit(16)) {
             self.advance();
             acc += u8::try_from(val).expect("a single hexadecimal digit always fits in a byte");
         } else {
-            return Err(self.error(
-                start,
-                "hexadecimal escape sequence requires at least one digit",
-            ));
+            return Err(self.error(start, ErrorKind::MissingHexEscapeDigit));
         }
 
         while let Some(val) = self.peek().and_then(|c| c.to_digit(16)) {
@@ -333,18 +323,18 @@ impl<'a> Lexer<'a> {
             let wider = u32::from(acc) * 16 + val;
 
             acc = u8::try_from(wider)
-                .map_err(|_| self.error(start, "hexadecimal escape sequence out of range"))?;
+                .map_err(|_| self.error(start, ErrorKind::HexEscapeOutOfRange))?;
         }
 
         Ok(acc)
     }
 
-    fn lex_escape_sequence(&mut self) -> Result<u8, LexError> {
+    fn lex_escape_sequence(&mut self) -> Result<u8, Diagnostic> {
         let start = self.offset;
         self.advance();
 
         let Some(escaped) = self.advance() else {
-            return Err(self.error(start, "unterminated escape sequence"));
+            return Err(self.error(start, ErrorKind::UnterminatedEscape));
         };
 
         let value = match escaped {
@@ -362,38 +352,38 @@ impl<'a> Lexer<'a> {
             '0'..='7' => self.lex_octal_escape(escaped, start)?,
             'x' => self.lex_hex_escape(start)?,
             c => {
-                return Err(self.error(start, &format!("unknown escape sequence '\\{c}'")));
+                return Err(self.error(start, ErrorKind::UnknownEscape { c }));
             }
         };
 
         Ok(value)
     }
 
-    fn lex_char_literal(&mut self) -> Result<Token, LexError> {
+    fn lex_char_literal(&mut self) -> Result<Token, Diagnostic> {
         let start = self.offset;
         self.advance();
 
         if self.eof() {
-            return Err(self.error(start, "unterminated character constant"));
+            return Err(self.error(start, ErrorKind::UnterminatedCharacter));
         }
 
         if self.peek() == Some('\'') {
             self.advance();
-            return Err(self.error(start, "empty character constant"));
+            return Err(self.error(start, ErrorKind::EmptyCharacter));
         }
 
         let value = if self.peek() == Some('\\') {
             i32::from(self.lex_escape_sequence()?)
         } else {
             let Some(ch) = self.peek() else {
-                return Err(self.error(start, "unterminated character constant"));
+                return Err(self.error(start, ErrorKind::UnterminatedCharacter));
             };
             self.advance();
             ch as i32
         };
 
         if self.eof() {
-            return Err(self.error(start, "unterminated character constant"));
+            return Err(self.error(start, ErrorKind::UnterminatedCharacter));
         }
 
         if self.peek() != Some('\'') {
@@ -405,7 +395,7 @@ impl<'a> Lexer<'a> {
                 self.advance();
             }
 
-            return Err(self.error(start, "multi-character constants are not supported"));
+            return Err(self.error(start, ErrorKind::UnsupportedMultiCharacter));
         }
 
         self.advance();
@@ -416,7 +406,7 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn lex_string_literal(&mut self) -> Result<Token, LexError> {
+    fn lex_string_literal(&mut self) -> Result<Token, Diagnostic> {
         let start = self.offset;
         self.advance();
 
@@ -432,15 +422,13 @@ impl<'a> Lexer<'a> {
                     bytes.push(self.lex_escape_sequence()?);
                 }
                 Some('\n') | None => {
-                    return Err(self.error(start, "unterminated string literal"));
+                    return Err(self.error(start, ErrorKind::UnterminatedString));
                 }
                 Some(ch) => {
                     self.advance();
 
                     if !ch.is_ascii() {
-                        return Err(
-                            self.error(start, "non-ASCII string literals are not supported")
-                        );
+                        return Err(self.error(start, ErrorKind::UnsupportedNonAsciiString));
                     }
 
                     bytes.push(ch as u8);
@@ -509,14 +497,14 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn skip_block_comment(&mut self, start: usize) -> Result<(), LexError> {
+    fn skip_block_comment(&mut self, start: usize) -> Result<(), Diagnostic> {
         while let Some(char) = self.advance() {
             if char == '*' && self.consume_if('/') {
                 return Ok(());
             }
         }
 
-        Err(self.error(start, "unterminated block comment"))
+        Err(self.error(start, ErrorKind::UnterminatedComment))
     }
 
     fn peek(&mut self) -> Option<char> {
@@ -604,11 +592,8 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn error(&self, start: usize, message: &str) -> LexError {
-        LexError {
-            message: message.to_string(),
-            span: self.span(start, self.offset),
-        }
+    const fn error(&self, start: usize, kind: ErrorKind) -> Diagnostic {
+        kind.at(self.span(start, self.offset))
     }
 
     const fn span(&self, start: usize, end: usize) -> Span {
@@ -624,9 +609,9 @@ impl<'a> Lexer<'a> {
 ///
 /// # Errors
 ///
-/// Returns a [`LexError`] when the source contains an unknown character,
+/// Returns a [`Diagnostic`] when the source contains an unknown character,
 /// malformed character constant, or unterminated block comment.
-pub fn lex(source: &str, file_id: FileId) -> Result<Vec<Token>, LexError> {
+pub fn lex(source: &str, file_id: FileId) -> Result<Vec<Token>, Diagnostic> {
     let mut lexer = Lexer::new(source, file_id);
     lexer.lex()
 }

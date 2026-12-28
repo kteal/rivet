@@ -6,47 +6,17 @@ use crate::ast::{
     FunctionDef, InitDeclarator, Initializer, IntLiteralBase, IntLiteralSuffix, MemberAccessKind,
     ParamDecl, ParsedType, Program, Statement, StorageClass, UnaryOp,
 };
+use crate::diagnostics::{Callee, Diagnostic, ErrorKind};
 use crate::source::Span;
 use crate::types::{
     EnumId, FunctionType, ResolvedEnumerator, StructField, StructId, Type, TypeTable,
 };
 
-use crate::const_eval::{ConstEvalError, ConstEvalErrorKind};
 use crate::typed_ast::{
     GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
     TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedLocalDecl,
     TypedParam, TypedProgram, TypedStatement,
 };
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SemanticError {
-    pub message: String,
-    pub span: Span,
-}
-
-impl From<ConstEvalError> for SemanticError {
-    fn from(e: ConstEvalError) -> Self {
-        let message = match e.kind {
-            ConstEvalErrorKind::DivisionByZero => {
-                "division by zero in integer constant expression".to_string()
-            }
-            ConstEvalErrorKind::RemainderByZero => {
-                "remainder by zero in integer constant expression".to_string()
-            }
-            ConstEvalErrorKind::InvalidShift => {
-                "invalid shift in integer constant expression".to_string()
-            }
-            ConstEvalErrorKind::Overflow => "integer overflow in constant expression".to_string(),
-            ConstEvalErrorKind::NotConstant => {
-                "expression is not an integer constant expression".to_string()
-            }
-        };
-        Self {
-            message,
-            span: e.span,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FunctionInfo {
@@ -244,18 +214,15 @@ impl Checker {
         !self.switch_stack.is_empty()
     }
 
-    fn validate_object_type(&self, ty: &Type, span: Span) -> Result<(), SemanticError> {
+    fn validate_object_type(&self, ty: &Type, span: Span) -> Result<(), Diagnostic> {
         if matches!(ty, Type::IncompleteArray { .. }) {
-            return Err(SemanticError {
-                message: "array size must be specified or inferred from an initializer".to_string(),
-                span,
-            });
+            return Err(ErrorKind::MissingArrayBound.at(span));
         }
         if !self.types.is_complete_object_type(ty) {
-            return Err(SemanticError {
-                message: format!("'{}' type is not an object type", self.types.display(ty)),
-                span,
-            });
+            return Err(ErrorKind::NotObjectType {
+                ty: self.types.display(ty).to_string(),
+            }
+            .at(span));
         }
         Ok(())
     }
@@ -265,13 +232,13 @@ impl Checker {
         ty: &Type,
         name: &str,
         span: Span,
-    ) -> Result<LocalSymbol, SemanticError> {
+    ) -> Result<LocalSymbol, Diagnostic> {
         self.validate_object_type(ty, span)?;
         if self.current_scope().ordinary.contains_key(name) {
-            return Err(SemanticError {
-                message: format!("duplicate local variable '{name}'"),
-                span,
-            });
+            return Err(ErrorKind::DuplicateLocal {
+                name: name.to_string(),
+            }
+            .at(span));
         }
         let symbol = LocalSymbol {
             id: self.new_local_id(),
@@ -298,42 +265,40 @@ impl Checker {
             .find_map(|scope| scope.tags.get(name))
     }
 
-    fn resolve_object(&self, name: &str, span: Span) -> Result<ObjectSymbol, SemanticError> {
+    fn resolve_object(&self, name: &str, span: Span) -> Result<ObjectSymbol, Diagnostic> {
         match self.lookup_local(name) {
             Some(LocalOrdinarySymbol::Object(local)) => Ok(ObjectSymbol::Local(local.clone())),
-            Some(_) => Err(SemanticError {
-                message: format!("'{name}' is not an object"),
-                span,
-            }),
-            None => match self.global_symbols.get(name) {
-                Some(GlobalOrdinarySymbol::GlobalObject(global)) => {
-                    Ok(ObjectSymbol::Global(global.clone()))
-                }
-                _ => Err(SemanticError {
-                    message: format!("undeclared variable '{name}'"),
-                    span,
-                }),
-            },
+            Some(_) => Err(ErrorKind::NotAnObject {
+                name: name.to_string(),
+            }
+            .at(span)),
+            None => self
+                .resolve_global_object(name, span)
+                .map(ObjectSymbol::Global),
         }
     }
 
-    fn resolve_global_object(&self, name: &str, span: Span) -> Result<GlobalSymbol, SemanticError> {
+    fn resolve_global_object(&self, name: &str, span: Span) -> Result<GlobalSymbol, Diagnostic> {
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(global)) => Ok(global.clone()),
-            _ => Err(SemanticError {
-                message: format!("undeclared global variable '{name}'"),
-                span,
-            }),
+            Some(_) => Err(ErrorKind::NotAnObject {
+                name: name.to_string(),
+            }
+            .at(span)),
+            None => Err(ErrorKind::UndeclaredIdentifier {
+                name: name.to_string(),
+            }
+            .at(span)),
         }
     }
 
-    fn resolve_function(&self, name: &str, span: Span) -> Result<&FunctionInfo, SemanticError> {
+    fn resolve_function(&self, name: &str, span: Span) -> Result<&FunctionInfo, Diagnostic> {
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::Function(function)) => Ok(function),
-            _ => Err(SemanticError {
-                message: format!("undeclared function '{name}'"),
-                span,
-            }),
+            _ => Err(ErrorKind::UndeclaredIdentifier {
+                name: name.to_string(),
+            }
+            .at(span)),
         }
     }
 
@@ -348,20 +313,17 @@ impl Checker {
         }
     }
 
-    fn eval_integer_constant_expr(&mut self, expr: &Expr) -> Result<i64, SemanticError> {
+    fn eval_integer_constant_expr(&mut self, expr: &Expr) -> Result<i64, Diagnostic> {
         let typed_expr = self.check_expr(expr)?;
         self.eval_typed_integer_constant_expr(&typed_expr)
     }
 
-    fn eval_typed_integer_constant_expr(&self, expr: &TypedExpr) -> Result<i64, SemanticError> {
+    fn eval_typed_integer_constant_expr(&self, expr: &TypedExpr) -> Result<i64, Diagnostic> {
         if !expr.ty.is_integer() {
-            return Err(SemanticError {
-                message: format!(
-                    "expected integer constant expression, found type '{}'",
-                    self.types.display(&expr.ty)
-                ),
-                span: expr.diagnostic_span(),
-            });
+            return Err(ErrorKind::NonIntegerConstant {
+                ty: self.types.display(&expr.ty).to_string(),
+            }
+            .at(expr.diagnostic_span()));
         }
         expr.eval_integer_constant_expr().map_err(Into::into)
     }
@@ -369,7 +331,7 @@ impl Checker {
     fn resolve_enumerators(
         &mut self,
         enumerators: &[Enumerator],
-    ) -> Result<Vec<ResolvedEnumerator>, SemanticError> {
+    ) -> Result<Vec<ResolvedEnumerator>, Diagnostic> {
         let mut resolved = Vec::new();
         let mut next_value = 0;
 
@@ -379,12 +341,11 @@ impl Checker {
             } else {
                 next_value
             };
-            let value = i32::try_from(value).map_err(|_| SemanticError {
-                message: format!(
-                    "enum constant '{}' is outside range of int",
-                    enumerator.name
-                ),
-                span: enumerator.name_span,
+            let value = i32::try_from(value).map_err(|_| {
+                ErrorKind::EnumeratorOutOfRange {
+                    name: enumerator.name.clone(),
+                }
+                .at(enumerator.name_span)
             })?;
             self.declare_enum_constant(&enumerator.name, enumerator.name_span, value.into())?;
             resolved.push(ResolvedEnumerator {
@@ -401,7 +362,7 @@ impl Checker {
         name: Option<&str>,
         enumerators: Option<&[Enumerator]>,
         span: Span,
-    ) -> Result<Type, SemanticError> {
+    ) -> Result<Type, Diagnostic> {
         let id = match (name, enumerators) {
             (name, Some(enumerators)) => {
                 let id = self.types.alloc_enum(name.map(str::to_string));
@@ -413,18 +374,16 @@ impl Checker {
                         Entry::Vacant(entry) => entry.insert(TagSymbol::Enum(id)),
                         Entry::Occupied(entry) => match entry.get() {
                             TagSymbol::Enum(_) => {
-                                return Err(SemanticError {
-                                    message: format!("redefinition of enum '{name}'"),
-                                    span,
-                                });
+                                return Err(ErrorKind::EnumRedefinition {
+                                    name: name.to_string(),
+                                }
+                                .at(span));
                             }
                             TagSymbol::Struct(_) => {
-                                return Err(SemanticError {
-                                    message: format!(
-                                        "tag '{name}' was previously declared as a struct"
-                                    ),
-                                    span,
-                                });
+                                return Err(ErrorKind::TagPreviouslyStruct {
+                                    name: name.to_string(),
+                                }
+                                .at(span));
                             }
                         },
                     };
@@ -434,23 +393,20 @@ impl Checker {
             (Some(name), None) => match self.lookup_tag(name) {
                 Some(TagSymbol::Enum(id)) => *id,
                 Some(TagSymbol::Struct(_)) => {
-                    return Err(SemanticError {
-                        message: format!("tag '{name}' was previously declared as a struct"),
-                        span,
-                    });
+                    return Err(ErrorKind::TagPreviouslyStruct {
+                        name: name.to_string(),
+                    }
+                    .at(span));
                 }
                 None => {
-                    return Err(SemanticError {
-                        message: format!("unknown enum tag '{name}'"),
-                        span,
-                    });
+                    return Err(ErrorKind::UnknownEnumTag {
+                        name: name.to_string(),
+                    }
+                    .at(span));
                 }
             },
             _ => {
-                return Err(SemanticError {
-                    message: "anonymous enum must define enumerators".to_string(),
-                    span,
-                });
+                return Err(ErrorKind::AnonymousEnumWithoutEnumerators.at(span));
             }
         };
         Ok(Type::Enum(id))
@@ -459,7 +415,7 @@ impl Checker {
     fn resolve_struct_fields(
         &mut self,
         groups: &[DeclarationGroup],
-    ) -> Result<Vec<StructField>, SemanticError> {
+    ) -> Result<Vec<StructField>, Diagnostic> {
         let mut fields = vec![];
         for decl_group in groups {
             let base_ty = self.resolve_type(&decl_group.base_ty, decl_group.spec_span)?;
@@ -482,7 +438,7 @@ impl Checker {
         name: Option<&str>,
         fields: Option<&[DeclarationGroup]>,
         span: Span,
-    ) -> Result<Type, SemanticError> {
+    ) -> Result<Type, Diagnostic> {
         match (name, fields) {
             (None, Some(fields)) => {
                 let id = self.types.alloc_struct(name.map(str::to_string));
@@ -492,10 +448,10 @@ impl Checker {
             }
             (Some(name), None) => match self.lookup_tag(name) {
                 Some(TagSymbol::Struct(id)) => Ok(Type::Struct(*id)),
-                Some(TagSymbol::Enum(_)) => Err(SemanticError {
-                    message: format!("tag '{name}' was previously declared as an enum"),
-                    span,
-                }),
+                Some(TagSymbol::Enum(_)) => Err(ErrorKind::TagPreviouslyEnum {
+                    name: name.to_string(),
+                }
+                .at(span)),
                 None => {
                     let id = self.types.alloc_struct(Some(name.to_string()));
                     self.current_scope_mut()
@@ -509,16 +465,16 @@ impl Checker {
                 let id = match self.current_scope().tags.get(name) {
                     Some(TagSymbol::Struct(id)) if self.types.struct_fields(*id).is_none() => *id,
                     Some(TagSymbol::Struct(_)) => {
-                        return Err(SemanticError {
-                            message: format!("redefinition of struct '{name}'"),
-                            span,
-                        });
+                        return Err(ErrorKind::StructRedefinition {
+                            name: name.to_string(),
+                        }
+                        .at(span));
                     }
                     Some(TagSymbol::Enum(_)) => {
-                        return Err(SemanticError {
-                            message: format!("tag '{name}' was previously declared as an enum"),
-                            span,
-                        });
+                        return Err(ErrorKind::TagPreviouslyEnum {
+                            name: name.to_string(),
+                        }
+                        .at(span));
                     }
                     None => {
                         let id = self.types.alloc_struct(Some(name.to_string()));
@@ -533,34 +489,31 @@ impl Checker {
                 self.types.complete_struct(id, fields);
                 Ok(Type::Struct(id))
             }
-            (None, None) => Err(SemanticError {
-                message: "anonymous struct must have a definition".to_string(),
-                span,
-            }),
+            (None, None) => Err(ErrorKind::AnonymousStructWithoutFields.at(span)),
         }
     }
 
-    fn resolve_typedef(&self, name: &str, span: Span) -> Result<Type, SemanticError> {
+    fn resolve_typedef(&self, name: &str, span: Span) -> Result<Type, Diagnostic> {
         match self.lookup_local(name) {
             Some(LocalOrdinarySymbol::Typedef(ty)) => Ok(ty.clone()),
-            Some(_) => Err(SemanticError {
-                message: format!("unknown typedef '{name}'"),
-                span,
-            }),
+            Some(_) => Err(ErrorKind::UnknownTypedef {
+                name: name.to_string(),
+            }
+            .at(span)),
             None => {
                 if let Some(GlobalOrdinarySymbol::Typedef(ty)) = self.global_symbols.get(name) {
                     Ok(ty.clone())
                 } else {
-                    Err(SemanticError {
-                        message: format!("unknown typedef '{name}'"),
-                        span,
-                    })
+                    Err(ErrorKind::UnknownTypedef {
+                        name: name.to_string(),
+                    }
+                    .at(span))
                 }
             }
         }
     }
 
-    fn resolve_params(&mut self, params: &[ParamDecl]) -> Result<Vec<Type>, SemanticError> {
+    fn resolve_params(&mut self, params: &[ParamDecl]) -> Result<Vec<Type>, Diagnostic> {
         let mut resolved = vec![];
         for p in params {
             let resolved_base_ty = self.resolve_type(&p.base_ty, p.spec_span)?;
@@ -568,10 +521,7 @@ impl Checker {
             match ty {
                 Type::Void if p.declarator.name().is_none() && params.len() == 1 => break,
                 Type::Void => {
-                    return Err(SemanticError {
-                        message: "cannot have 'void' parameter type".to_string(),
-                        span: p.spec_span,
-                    });
+                    return Err(ErrorKind::VoidParameter.at(p.spec_span));
                 }
                 Type::Array { element, .. } | Type::IncompleteArray { element } => {
                     resolved.push(Type::Pointer(element));
@@ -588,21 +538,15 @@ impl Checker {
         element_ty: Type,
         len: Option<&Expr>,
         span: Span,
-    ) -> Result<Type, SemanticError> {
+    ) -> Result<Type, Diagnostic> {
         if matches!(element_ty, Type::Function(_)) {
-            return Err(SemanticError {
-                message: "array element cannot have function type".to_string(),
-                span,
-            });
+            return Err(ErrorKind::FunctionArrayElement.at(span));
         }
         if !self.types.is_complete_object_type(&element_ty) {
-            return Err(SemanticError {
-                message: format!(
-                    "array element has incomplete type '{}'",
-                    self.types.display(&element_ty)
-                ),
-                span,
-            });
+            return Err(ErrorKind::IncompleteArrayElement {
+                ty: self.types.display(&element_ty).to_string(),
+            }
+            .at(span));
         }
         match len {
             None => Ok(Type::IncompleteArray {
@@ -612,10 +556,9 @@ impl Checker {
                 let array_len = self.eval_integer_constant_expr(expr)?;
 
                 if array_len < 1 {
-                    return Err(SemanticError {
-                        message: format!("array length must be greater than 0, got '{array_len}'"),
-                        span: expr.diagnostic_span(),
-                    });
+                    return Err(
+                        ErrorKind::NonPositiveArrayLength { array_len }.at(expr.diagnostic_span())
+                    );
                 }
                 let len = usize::try_from(array_len).expect("checked i64 for negative values");
                 let element_size = self.types.size(&element_ty);
@@ -623,10 +566,7 @@ impl Checker {
                     .checked_mul(element_size)
                     .is_none_or(|v| u32::try_from(v).is_err())
                 {
-                    return Err(SemanticError {
-                        message: "array size exceeds the RV32 address space".to_string(),
-                        span: expr.diagnostic_span(),
-                    });
+                    return Err(ErrorKind::ArraySizeOverflow.at(expr.diagnostic_span()));
                 }
                 Ok(Type::Array {
                     element: Box::new(element_ty),
@@ -641,21 +581,15 @@ impl Checker {
         return_type: Type,
         params: &[ParamDecl],
         span: Span,
-    ) -> Result<FunctionType, SemanticError> {
+    ) -> Result<FunctionType, Diagnostic> {
         if matches!(
             return_type,
             Type::Array { .. } | Type::IncompleteArray { .. }
         ) {
-            return Err(SemanticError {
-                message: "function cannot return an array".to_string(),
-                span,
-            });
+            return Err(ErrorKind::ArrayReturnType.at(span));
         }
         if matches!(return_type, Type::Function(_)) {
-            return Err(SemanticError {
-                message: "function cannot return a function".to_string(),
-                span,
-            });
+            return Err(ErrorKind::FunctionReturnType.at(span));
         }
         let resolved_params = self.resolve_params(params)?;
 
@@ -665,7 +599,7 @@ impl Checker {
         })
     }
 
-    fn resolve_type(&mut self, ty: &ParsedType, span: Span) -> Result<Type, SemanticError> {
+    fn resolve_type(&mut self, ty: &ParsedType, span: Span) -> Result<Type, Diagnostic> {
         match ty {
             ParsedType::Bool => Ok(Type::Bool),
             ParsedType::Char => Ok(Type::Char),
@@ -710,48 +644,40 @@ impl Checker {
         function_type: FunctionType,
         linkage: Linkage,
         has_body: bool,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<(), Diagnostic> {
         match self.global_symbols.get_mut(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
-                return Err(SemanticError {
-                    message: format!(
-                        "function '{name}' conflicts with existing global variable declaration"
-                    ),
-                    span: name_span,
-                });
+                return Err(ErrorKind::FunctionConflictsWithObject {
+                    name: name.to_string(),
+                }
+                .at(name_span));
             }
             Some(GlobalOrdinarySymbol::Function(function)) => {
                 if function.return_type != *function_type.return_type {
-                    return Err(SemanticError {
-                        message: format!(
-                            "function declaration and definition must have same return type, got '{}' and '{}'",
-                            self.types.display(&function.return_type),
-                            self.types.display(&function_type.return_type)
-                        ),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::ConflictingReturnTypes {
+                        previous: self.types.display(&function.return_type).to_string(),
+                        current: self.types.display(&function_type.return_type).to_string(),
+                    }
+                    .at(name_span));
                 }
                 if function.param_types != function_type.params {
-                    return Err(SemanticError {
-                        message: format!(
-                            "function declaration and definition must have same parameter types, got '{}' and '{}'",
-                            self.types.format_type_list(&function.param_types),
-                            self.types.format_type_list(&function_type.params)
-                        ),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::ConflictingParameterTypes {
+                        previous: self.types.format_type_list(&function.param_types),
+                        current: self.types.format_type_list(&function_type.params),
+                    }
+                    .at(name_span));
                 }
                 if function.linkage != linkage {
-                    return Err(SemanticError {
-                        message: format!("function '{name}' declared with conflicting linkage"),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::ConflictingLinkage {
+                        name: name.to_string(),
+                    }
+                    .at(name_span));
                 }
                 if has_body && function.defined {
-                    return Err(SemanticError {
-                        message: format!("duplicate function definition '{name}'"),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::DuplicateFunctionDefinition {
+                        name: name.to_string(),
+                    }
+                    .at(name_span));
                 }
 
                 if has_body {
@@ -759,28 +685,25 @@ impl Checker {
                 }
             }
             Some(GlobalOrdinarySymbol::EnumConstant(_)) => {
-                return Err(SemanticError {
-                    message: format!("function '{name}' conflicts with existing enum constant"),
-                    span: name_span,
-                });
+                return Err(ErrorKind::FunctionConflictsWithEnumerator {
+                    name: name.to_string(),
+                }
+                .at(name_span));
             }
             Some(GlobalOrdinarySymbol::Typedef(_)) => {
-                return Err(SemanticError {
-                    message: format!("function '{name}' conflicts with existing typedef"),
-                    span: name_span,
-                });
+                return Err(ErrorKind::FunctionConflictsWithTypedef {
+                    name: name.to_string(),
+                }
+                .at(name_span));
             }
             None => {
                 // For now, limit to 8 args (no stack-passed arguments)
                 if function_type.params.len() > 8 {
-                    return Err(SemanticError {
-                        message: format!(
-                            "too many parameters in function {}, got {}, max 8",
-                            name,
-                            function_type.params.len()
-                        ),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::TooManyParameters {
+                        name: name.to_string(),
+                        count: function_type.params.len(),
+                    }
+                    .at(name_span));
                 }
                 self.global_symbols.insert(
                     name.to_string(),
@@ -802,36 +725,32 @@ impl Checker {
         span: Span,
         ty: Type,
         linkage: Linkage,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<(), Diagnostic> {
         self.validate_object_type(&ty, span)?;
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(_)) => {
-                return Err(SemanticError {
-                    message: format!("duplicate global definition '{name}'"),
-                    span,
-                });
+                return Err(ErrorKind::DuplicateGlobalDefinition {
+                    name: name.to_string(),
+                }
+                .at(span));
             }
             Some(GlobalOrdinarySymbol::Function(_)) => {
-                return Err(SemanticError {
-                    message: format!(
-                        "global variable '{name}' conflicts with existing function declaration"
-                    ),
-                    span,
-                });
+                return Err(ErrorKind::ObjectConflictsWithFunction {
+                    name: name.to_string(),
+                }
+                .at(span));
             }
             Some(GlobalOrdinarySymbol::EnumConstant(_)) => {
-                return Err(SemanticError {
-                    message: format!(
-                        "global variable '{name}' conflicts with existing enum constant"
-                    ),
-                    span,
-                });
+                return Err(ErrorKind::ObjectConflictsWithEnumerator {
+                    name: name.to_string(),
+                }
+                .at(span));
             }
             Some(GlobalOrdinarySymbol::Typedef(_)) => {
-                return Err(SemanticError {
-                    message: format!("global variable '{name}' conflicts with existing typedef"),
-                    span,
-                });
+                return Err(ErrorKind::ObjectConflictsWithTypedef {
+                    name: name.to_string(),
+                }
+                .at(span));
             }
             None => {
                 let id = self.new_global_id();
@@ -849,17 +768,17 @@ impl Checker {
         name: &str,
         span: Span,
         value: i64,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<(), Diagnostic> {
         if self.current_function_return_type.is_some() {
             match self.current_scope_mut().ordinary.entry(name.to_string()) {
                 Entry::Vacant(entry) => {
                     entry.insert(LocalOrdinarySymbol::EnumConstant(value));
                     Ok(())
                 }
-                Entry::Occupied(_) => Err(SemanticError {
-                    message: format!("duplicate enum '{name}'"),
-                    span,
-                }),
+                Entry::Occupied(_) => Err(ErrorKind::DuplicateEnumerator {
+                    name: name.to_string(),
+                }
+                .at(span)),
             }
         } else {
             match self.global_symbols.entry(name.to_string()) {
@@ -867,25 +786,25 @@ impl Checker {
                     entry.insert(GlobalOrdinarySymbol::EnumConstant(value));
                     Ok(())
                 }
-                Entry::Occupied(_) => Err(SemanticError {
-                    message: format!("duplicate ordinary identifier '{name}'"),
-                    span,
-                }),
+                Entry::Occupied(_) => Err(ErrorKind::DuplicateOrdinaryIdentifier {
+                    name: name.to_string(),
+                }
+                .at(span)),
             }
         }
     }
 
-    fn declare_typedef(&mut self, name: &str, ty: Type, span: Span) -> Result<(), SemanticError> {
+    fn declare_typedef(&mut self, name: &str, ty: Type, span: Span) -> Result<(), Diagnostic> {
         if self.current_function_return_type.is_some() {
             match self.current_scope_mut().ordinary.entry(name.to_string()) {
                 Entry::Vacant(entry) => {
                     entry.insert(LocalOrdinarySymbol::Typedef(ty));
                     Ok(())
                 }
-                Entry::Occupied(_) => Err(SemanticError {
-                    message: format!("duplicate typedef '{name}'"),
-                    span,
-                }),
+                Entry::Occupied(_) => Err(ErrorKind::DuplicateTypedef {
+                    name: name.to_string(),
+                }
+                .at(span)),
             }
         } else {
             match self.global_symbols.entry(name.to_string()) {
@@ -893,10 +812,10 @@ impl Checker {
                     entry.insert(GlobalOrdinarySymbol::Typedef(ty));
                     Ok(())
                 }
-                Entry::Occupied(_) => Err(SemanticError {
-                    message: format!("duplicate ordinary identifier '{name}'"),
-                    span,
-                }),
+                Entry::Occupied(_) => Err(ErrorKind::DuplicateOrdinaryIdentifier {
+                    name: name.to_string(),
+                }
+                .at(span)),
             }
         }
     }
@@ -981,7 +900,7 @@ impl Checker {
         op_span: Span,
         left_type: &Type,
         right_type: &Type,
-    ) -> Result<BinaryTypeInfo, SemanticError> {
+    ) -> Result<BinaryTypeInfo, Diagnostic> {
         if matches!(op, BinaryOp::Comma) {
             return Ok(BinaryTypeInfo {
                 operand_ty: right_type.clone(),
@@ -997,14 +916,12 @@ impl Checker {
                 });
             }
 
-            return Err(SemanticError {
-                message: format!(
-                    "cannot perform operation {op} between non-scalar types '{}' and '{}'",
-                    self.types.display(left_type),
-                    self.types.display(right_type)
-                ),
-                span: op_span,
-            });
+            return Err(ErrorKind::NonScalarOperands {
+                op,
+                left: self.types.display(left_type).to_string(),
+                right: self.types.display(right_type).to_string(),
+            }
+            .at(op_span));
         }
 
         if let Type::Pointer(inner) = left_type
@@ -1016,14 +933,12 @@ impl Checker {
                     result_ty: Type::Pointer(inner.clone()),
                 });
             }
-            return Err(SemanticError {
-                message: format!(
-                    "cannot perform binary operation '{op}' on types '{}' and '{}'",
-                    self.types.display(left_type),
-                    self.types.display(right_type)
-                ),
-                span: op_span,
-            });
+            return Err(ErrorKind::InvalidBinaryOperation {
+                op,
+                left: self.types.display(left_type).to_string(),
+                right: self.types.display(right_type).to_string(),
+            }
+            .at(op_span));
         }
 
         if let Type::Pointer(inner) = right_type
@@ -1035,14 +950,12 @@ impl Checker {
                     result_ty: Type::Pointer(inner.clone()),
                 });
             }
-            return Err(SemanticError {
-                message: format!(
-                    "cannot perform binary operation '{op}' on types '{}' and '{}'",
-                    self.types.display(left_type),
-                    self.types.display(right_type)
-                ),
-                span: op_span,
-            });
+            return Err(ErrorKind::InvalidBinaryOperation {
+                op,
+                left: self.types.display(left_type).to_string(),
+                right: self.types.display(right_type).to_string(),
+            }
+            .at(op_span));
         }
 
         if Self::are_compatible_pointer_types(left_type, right_type)
@@ -1055,16 +968,12 @@ impl Checker {
         }
 
         if !left_type.is_integer() || !right_type.is_integer() {
-            return Err(SemanticError {
-                message: format!(
-                    "invalid operands to binary operator '{op}'\n\
-                     left operand has type '{}'\n\
-                     right operand has type '{}'",
-                    self.types.display(left_type),
-                    self.types.display(right_type)
-                ),
-                span: op_span,
-            });
+            return Err(ErrorKind::InvalidBinaryOperands {
+                op,
+                left: self.types.display(left_type).to_string(),
+                right: self.types.display(right_type).to_string(),
+            }
+            .at(op_span));
         }
         let mut operand_ty = Type::usual_arithmetic_type(left_type, right_type);
         let result_ty = if op == BinaryOp::ShiftLeft || op == BinaryOp::ShiftRight {
@@ -1124,7 +1033,7 @@ impl Checker {
         &mut self,
         expr: &Expr,
         op_span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         match expr {
             Expr::Variable { name, span } => {
                 let symbol = self.resolve_object(name, *span)?;
@@ -1146,13 +1055,10 @@ impl Checker {
                 let typed_ptr = self.check_expr(expr)?;
 
                 let Type::Pointer(inner) = &typed_ptr.ty.clone() else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot dereference non-pointer type '{}'",
-                            self.types.display(&typed_ptr.ty)
-                        ),
-                        span: *op_span,
-                    });
+                    return Err(ErrorKind::DereferenceNonPointer {
+                        ty: self.types.display(&typed_ptr.ty).to_string(),
+                    }
+                    .at(*op_span));
                 };
 
                 Ok(TypedExpr {
@@ -1172,10 +1078,7 @@ impl Checker {
                 field_span,
                 op_span,
             } => self.check_member_expr(base, *access, field, *field_span, *op_span),
-            _ => Err(SemanticError {
-                message: "cannot assign to non-lvalue expression".to_string(),
-                span: op_span,
-            }),
+            _ => Err(ErrorKind::AssignmentToNonLvalue.at(op_span)),
         }
     }
 
@@ -1183,20 +1086,17 @@ impl Checker {
         &mut self,
         expr: &Expr,
         op_span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed = self.check_addressable_lvalue(expr, op_span)?;
 
         if matches!(typed.ty, Type::Array { .. }) {
-            return Err(SemanticError {
-                message: "cannot assign to array expression".to_string(),
-                span: typed.diagnostic_span(),
-            });
+            return Err(ErrorKind::AssignmentToArray.at(typed.diagnostic_span()));
         }
 
         Ok(typed)
     }
 
-    fn check_typedef_group(&mut self, group: &DeclarationGroup) -> Result<(), SemanticError> {
+    fn check_typedef_group(&mut self, group: &DeclarationGroup) -> Result<(), Diagnostic> {
         let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
 
         for decl in &group.declarators {
@@ -1212,7 +1112,7 @@ impl Checker {
         base_ty: Type,
         declarator: &Declarator,
         span: Span,
-    ) -> Result<Type, SemanticError> {
+    ) -> Result<Type, Diagnostic> {
         match &declarator.kind {
             DeclaratorKind::Name { .. } | DeclaratorKind::Abstract => Ok(base_ty),
             DeclaratorKind::Pointer(inner) => {
@@ -1236,19 +1136,17 @@ impl Checker {
         suffix: IntLiteralSuffix,
         base: IntLiteralBase,
         span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let ty = match (suffix, base) {
             (IntLiteralSuffix::None, IntLiteralBase::Decimal) => {
                 if i32::try_from(value).is_ok() {
                     Type::Int
                 } else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "integer literal '{value}' is too large for type '{}'",
-                            self.types.display(&Type::Int)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::IntegerLiteralTooLarge {
+                        value,
+                        ty: self.types.display(&Type::Int).to_string(),
+                    }
+                    .at(span));
                 }
             }
             (IntLiteralSuffix::None, IntLiteralBase::Hex) => {
@@ -1257,52 +1155,44 @@ impl Checker {
                 } else if u32::try_from(value).is_ok() {
                     Type::UnsignedInt
                 } else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "integer literal '{value}' is too large for type '{}'",
-                            self.types.display(&Type::Int)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::IntegerLiteralTooLarge {
+                        value,
+                        ty: self.types.display(&Type::Int).to_string(),
+                    }
+                    .at(span));
                 }
             }
             (IntLiteralSuffix::Unsigned, _) => {
                 if u32::try_from(value).is_ok() {
                     Type::UnsignedInt
                 } else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "integer literal '{value}' is too large for type '{}'",
-                            self.types.display(&Type::UnsignedInt)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::IntegerLiteralTooLarge {
+                        value,
+                        ty: self.types.display(&Type::UnsignedInt).to_string(),
+                    }
+                    .at(span));
                 }
             }
             (IntLiteralSuffix::Long, _) => {
                 if i32::try_from(value).is_ok() {
                     Type::Long
                 } else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "integer literal '{value}' is too large for type '{}'",
-                            self.types.display(&Type::Long)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::IntegerLiteralTooLarge {
+                        value,
+                        ty: self.types.display(&Type::Long).to_string(),
+                    }
+                    .at(span));
                 }
             }
             (IntLiteralSuffix::UnsignedLong, _) => {
                 if u32::try_from(value).is_ok() {
                     Type::UnsignedLong
                 } else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "integer literal '{value}' is too large for type '{}'",
-                            self.types.display(&Type::UnsignedLong)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::IntegerLiteralTooLarge {
+                        value,
+                        ty: self.types.display(&Type::UnsignedLong).to_string(),
+                    }
+                    .at(span));
                 }
             }
         };
@@ -1313,7 +1203,7 @@ impl Checker {
         })
     }
 
-    fn check_variable_expr(&self, name: &str, span: Span) -> Result<TypedExpr, SemanticError> {
+    fn check_variable_expr(&self, name: &str, span: Span) -> Result<TypedExpr, Diagnostic> {
         if let Ok(symbol) = self.resolve_object(name, span) {
             return Ok(TypedExpr {
                 kind: TypedExprKind::Variable {
@@ -1346,10 +1236,10 @@ impl Checker {
             });
         }
 
-        Err(SemanticError {
-            message: format!("undeclared identifier '{name}'"),
-            span,
-        })
+        Err(ErrorKind::UndeclaredIdentifier {
+            name: name.to_string(),
+        }
+        .at(span))
     }
 
     fn check_inc_dec_expr(
@@ -1357,16 +1247,13 @@ impl Checker {
         expr: &Expr,
         op_span: Span,
         make_kind: impl FnOnce(Box<TypedExpr>, Span) -> TypedExprKind,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_lvalue = self.check_assignable_lvalue(expr, op_span)?;
         if !Self::is_inc_dec_type(&typed_lvalue.ty) {
-            return Err(SemanticError {
-                message: format!(
-                    "cannot increment or decrement value of type '{}'",
-                    self.types.display(&typed_lvalue.ty)
-                ),
-                span: op_span,
-            });
+            return Err(ErrorKind::InvalidIncrement {
+                ty: self.types.display(&typed_lvalue.ty).to_string(),
+            }
+            .at(op_span));
         }
         let ty = typed_lvalue.ty.clone();
         Ok(TypedExpr {
@@ -1380,7 +1267,7 @@ impl Checker {
         op: UnaryOp,
         op_span: Span,
         expr: &Expr,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         if matches!(op, UnaryOp::AddressOf) {
             let typed_expr = self.check_addressable_lvalue(expr, op_span)?;
             return Ok(TypedExpr {
@@ -1397,13 +1284,11 @@ impl Checker {
             UnaryOp::LogicalNot => Type::Int,
             UnaryOp::BitwiseNot | UnaryOp::Negate => {
                 if !typed_expr.ty.is_integer() {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot perform unary operation '{op}' on non-integer type '{}'",
-                            self.types.display(&typed_expr.ty)
-                        ),
-                        span: op_span,
-                    });
+                    return Err(ErrorKind::InvalidUnaryOperand {
+                        op,
+                        ty: self.types.display(&typed_expr.ty).to_string(),
+                    }
+                    .at(op_span));
                 }
                 typed_expr
                     .ty
@@ -1413,13 +1298,10 @@ impl Checker {
             UnaryOp::Dereference => match &typed_expr.ty {
                 Type::Pointer(inner) => *inner.clone(),
                 _ => {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot dereference non-pointer type '{}'",
-                            self.types.display(&typed_expr.ty)
-                        ),
-                        span: op_span,
-                    });
+                    return Err(ErrorKind::DereferenceNonPointer {
+                        ty: self.types.display(&typed_expr.ty).to_string(),
+                    }
+                    .at(op_span));
                 }
             },
             UnaryOp::AddressOf => unreachable!("handled above"),
@@ -1439,7 +1321,7 @@ impl Checker {
         callee: &Expr,
         args: &[Expr],
         span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_callee = self.check_expr_raw(callee)?;
         let typed_callee = match typed_callee.ty {
             Type::Function(_) => typed_callee,
@@ -1450,53 +1332,40 @@ impl Checker {
             Type::Pointer(inner) => match inner.as_ref() {
                 Type::Function(function_ty) => function_ty,
                 _ => {
-                    return Err(SemanticError {
-                        message: format!(
-                            "type '{}' is not callable",
-                            self.types.display(&typed_callee.ty)
-                        ),
-                        span,
-                    });
+                    return Err(ErrorKind::NotCallable {
+                        ty: self.types.display(&typed_callee.ty).to_string(),
+                    }
+                    .at(span));
                 }
             },
             _ => {
-                return Err(SemanticError {
-                    message: format!(
-                        "type '{}' is not callable",
-                        self.types.display(&typed_callee.ty)
-                    ),
-                    span,
-                });
+                return Err(ErrorKind::NotCallable {
+                    ty: self.types.display(&typed_callee.ty).to_string(),
+                }
+                .at(span));
             }
         };
-        let callee_label = match callee {
-            Expr::Variable { name, span } => Some((name.as_str(), *span)),
-            _ => None,
-        }
-        .map_or_else(
-            || "function pointer".to_string(),
-            |(name, _)| format!("function '{name}'"),
-        );
+        let call_target = || match (&typed_callee.ty, callee) {
+            (Type::Function(_), Expr::Variable { name, .. }) => Callee::Named(name.clone()),
+            (Type::Pointer(_), Expr::Variable { name, .. }) => Callee::NamedPointer(name.clone()),
+            _ => Callee::Indirect,
+        };
 
         if args.len() > 8 {
-            return Err(SemanticError {
-                message: format!(
-                    "too many arguments in call to {callee_label}, got {}, max 8",
-                    args.len()
-                ),
-                span: typed_callee.diagnostic_span(),
-            });
+            return Err(ErrorKind::TooManyArguments {
+                callee: call_target(),
+                count: args.len(),
+            }
+            .at(typed_callee.diagnostic_span()));
         }
 
         if function_ty.params.len() != args.len() {
-            return Err(SemanticError {
-                message: format!(
-                    "call to {callee_label} has {} arguments, declaration has {}",
-                    args.len(),
-                    function_ty.params.len()
-                ),
-                span: typed_callee.diagnostic_span(),
-            });
+            return Err(ErrorKind::ArgumentCount {
+                callee: call_target(),
+                actual: args.len(),
+                expected: function_ty.params.len(),
+            }
+            .at(typed_callee.diagnostic_span()));
         }
 
         let typed_args = args
@@ -1505,14 +1374,11 @@ impl Checker {
             .map(|(arg, ty)| {
                 let typed_arg = self.check_expr(arg)?;
                 if !Self::is_assignable_expr(ty, &typed_arg) {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot pass value of type '{}' to parameter of type '{}'",
-                            self.types.display(&typed_arg.ty),
-                            self.types.display(ty)
-                        ),
-                        span: typed_arg.diagnostic_span(),
-                    });
+                    return Err(ErrorKind::InvalidArgument {
+                        source: self.types.display(&typed_arg.ty).to_string(),
+                        target: self.types.display(ty).to_string(),
+                    }
+                    .at(typed_arg.diagnostic_span()));
                 }
                 Ok(Self::implicit_cast(typed_arg, ty))
             })
@@ -1533,30 +1399,24 @@ impl Checker {
         base: &Expr,
         index: &Expr,
         span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_base = self.check_expr(base)?;
         let typed_index = self.check_expr(index)?;
 
         if !typed_index.ty.is_integer() {
-            return Err(SemanticError {
-                message: format!(
-                    "array index must be integer type, found '{}'",
-                    self.types.display(&typed_index.ty)
-                ),
-                span,
-            });
+            return Err(ErrorKind::NonIntegerIndex {
+                ty: self.types.display(&typed_index.ty).to_string(),
+            }
+            .at(span));
         }
 
         let element_ty = match &typed_base.ty {
             Type::Array { element, .. } | Type::Pointer(element) => *element.clone(),
             ty => {
-                return Err(SemanticError {
-                    message: format!(
-                        "cannot index expression of type '{}'",
-                        self.types.display(ty)
-                    ),
-                    span,
-                });
+                return Err(ErrorKind::NotIndexable {
+                    ty: self.types.display(ty).to_string(),
+                }
+                .at(span));
             }
         };
 
@@ -1579,18 +1439,15 @@ impl Checker {
         ty: &Type,
         expr: &Expr,
         span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_expr = self.check_expr(expr)?;
 
         if !Self::is_valid_cast(ty, &typed_expr.ty) {
-            return Err(SemanticError {
-                message: format!(
-                    "cannot cast type '{}' to '{}'",
-                    self.types.display(&typed_expr.ty),
-                    self.types.display(ty)
-                ),
-                span,
-            });
+            return Err(ErrorKind::InvalidCast {
+                source: self.types.display(&typed_expr.ty).to_string(),
+                target: self.types.display(ty).to_string(),
+            }
+            .at(span));
         }
 
         Ok(TypedExpr {
@@ -1602,18 +1459,15 @@ impl Checker {
         })
     }
 
-    fn check_sizeof_type_expr(&self, ty: &Type, span: Span) -> Result<TypedExpr, SemanticError> {
+    fn check_sizeof_type_expr(&self, ty: &Type, span: Span) -> Result<TypedExpr, Diagnostic> {
         if !self.types.is_complete_object_type(ty) {
-            let msg = match ty {
-                Type::Function(_) => {
-                    "invalid application of 'sizeof' to a function type".to_string()
-                }
-                _ => format!(
-                    "invalid application of 'sizeof' to incomplete type '{}'",
-                    self.types.display(ty)
-                ),
+            let kind = match ty {
+                Type::Function(_) => ErrorKind::SizeofFunction,
+                _ => ErrorKind::SizeofIncomplete {
+                    ty: self.types.display(ty).to_string(),
+                },
             };
-            return Err(SemanticError { message: msg, span });
+            return Err(kind.at(span));
         }
         let value = self.types.size(ty);
         Ok(TypedExpr {
@@ -1625,11 +1479,7 @@ impl Checker {
         })
     }
 
-    fn check_sizeof_expr_expr(
-        &mut self,
-        expr: &Expr,
-        span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    fn check_sizeof_expr_expr(&mut self, expr: &Expr, span: Span) -> Result<TypedExpr, Diagnostic> {
         let typed_operand = self.check_expr_raw(expr)?;
         self.check_sizeof_type_expr(&typed_operand.ty, span)
     }
@@ -1641,7 +1491,7 @@ impl Checker {
         field: &str,
         field_span: Span,
         op_span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_base = match access {
             MemberAccessKind::Direct => self.check_expr_raw(base)?,
             MemberAccessKind::Pointer => self.check_expr(base)?,
@@ -1651,43 +1501,35 @@ impl Checker {
             MemberAccessKind::Direct => &typed_base.ty,
             MemberAccessKind::Pointer => {
                 let Some(pointee_ty) = typed_base.ty.pointee() else {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot access field '{field}' through non-pointer type '{}'",
-                            self.types.display(&typed_base.ty)
-                        ),
-                        span: op_span,
-                    });
+                    return Err(ErrorKind::MemberOfNonPointer {
+                        field: field.to_string(),
+                        ty: self.types.display(&typed_base.ty).to_string(),
+                    }
+                    .at(op_span));
                 };
 
                 if !matches!(pointee_ty, Type::Struct(id) if self.types.struct_fields(*id).is_some())
                 {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot access field '{field}' through pointer to non-struct type '{}'",
-                            self.types.display(pointee_ty)
-                        ),
-                        span: op_span,
-                    });
+                    return Err(ErrorKind::MemberOfNonStruct {
+                        field: field.to_string(),
+                        ty: self.types.display(pointee_ty).to_string(),
+                    }
+                    .at(op_span));
                 }
                 pointee_ty
             }
         };
 
         let Some((field_ty, offset)) = self.types.field_info(struct_ty, field) else {
-            return Err(SemanticError {
-                message: format!(
-                    "type '{}' has no field named '{field}'",
-                    self.types.display(struct_ty)
-                ),
-                span: field_span,
-            });
+            return Err(ErrorKind::UnknownField {
+                field: field.to_string(),
+                ty: self.types.display(struct_ty).to_string(),
+            }
+            .at(field_span));
         };
 
-        let offset = u32::try_from(offset).map_err(|_| SemanticError {
-            message: "struct member offset exceeds the RV32 address space".to_string(),
-            span: op_span,
-        })?;
+        let offset =
+            u32::try_from(offset).map_err(|_| ErrorKind::MemberOffsetOverflow.at(op_span))?;
 
         Ok(TypedExpr {
             ty: field_ty,
@@ -1708,19 +1550,16 @@ impl Checker {
         true_expr: &Expr,
         false_expr: &Expr,
         span: Span,
-    ) -> Result<TypedExpr, SemanticError> {
+    ) -> Result<TypedExpr, Diagnostic> {
         let typed_cond = self.check_expr(condition)?;
         let typed_true_expr = self.check_expr(true_expr)?;
         let typed_false_expr = self.check_expr(false_expr)?;
 
         if !typed_cond.ty.is_scalar() {
-            return Err(SemanticError {
-                message: format!(
-                    "conditional operator must have scalar type, found '{}'",
-                    self.types.display(&typed_cond.ty)
-                ),
-                span: typed_cond.diagnostic_span(),
-            });
+            return Err(ErrorKind::NonScalarCondition {
+                ty: self.types.display(&typed_cond.ty).to_string(),
+            }
+            .at(typed_cond.diagnostic_span()));
         }
 
         let result_type = if typed_true_expr.ty.is_integer() && typed_false_expr.ty.is_integer() {
@@ -1737,21 +1576,15 @@ impl Checker {
         {
             Type::Pointer(Box::new(Type::Void))
         } else {
-            return Err(SemanticError {
-                message: format!(
-                    "incompatible operand types in conditional expression ('{}' and '{}')",
-                    self.types.display(&typed_true_expr.ty),
-                    self.types.display(&typed_false_expr.ty)
-                ),
-                span,
-            });
+            return Err(ErrorKind::IncompatibleConditionalOperands {
+                left: self.types.display(&typed_true_expr.ty).to_string(),
+                right: self.types.display(&typed_false_expr.ty).to_string(),
+            }
+            .at(span));
         };
 
         if matches!(result_type, Type::Struct(_)) {
-            Err(SemanticError {
-                message: "struct-valued conditional expressions are not yet supported".to_string(),
-                span,
-            })
+            Err(ErrorKind::UnsupportedStructConditional.at(span))
         } else {
             Ok(TypedExpr {
                 kind: TypedExprKind::Conditional {
@@ -1766,7 +1599,7 @@ impl Checker {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn check_expr_raw(&mut self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
+    fn check_expr_raw(&mut self, expr: &Expr) -> Result<TypedExpr, Diagnostic> {
         match expr {
             Expr::IntLiteral {
                 value,
@@ -1831,14 +1664,11 @@ impl Checker {
                 let typed_value = self.check_expr(value)?;
 
                 if !Self::is_assignable_expr(&typed_target.ty, &typed_value) {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot assign value of type '{}' to variable of type '{}'",
-                            self.types.display(&typed_value.ty),
-                            self.types.display(&typed_target.ty)
-                        ),
-                        span: *op_span,
-                    });
+                    return Err(ErrorKind::InvalidAssignment {
+                        source: self.types.display(&typed_value.ty).to_string(),
+                        target: self.types.display(&typed_target.ty).to_string(),
+                    }
+                    .at(*op_span));
                 }
 
                 let ty = typed_target.ty.clone();
@@ -1864,14 +1694,11 @@ impl Checker {
                     self.check_binary_op_types(*op, *op_span, &typed_target.ty, &typed_value.ty)?;
 
                 if !typed_target.ty.is_assignable_from(&type_info.result_ty) {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot assign value of type '{}' to variable of type '{}'",
-                            self.types.display(&type_info.result_ty),
-                            self.types.display(&typed_target.ty)
-                        ),
-                        span: *op_span,
-                    });
+                    return Err(ErrorKind::InvalidAssignment {
+                        source: self.types.display(&type_info.result_ty).to_string(),
+                        target: self.types.display(&typed_target.ty).to_string(),
+                    }
+                    .at(*op_span));
                 }
 
                 let ty = typed_target.ty.clone();
@@ -1957,7 +1784,7 @@ impl Checker {
         }
     }
 
-    fn check_expr(&mut self, expr: &Expr) -> Result<TypedExpr, SemanticError> {
+    fn check_expr(&mut self, expr: &Expr) -> Result<TypedExpr, Diagnostic> {
         let typed = self.check_expr_raw(expr)?;
         Ok(Self::decay_expr(typed))
     }
@@ -1968,29 +1795,24 @@ impl Checker {
         array_len: usize,
         bytes: &[u8],
         span: Span,
-    ) -> Result<TypedInitializer, SemanticError> {
+    ) -> Result<TypedInitializer, Diagnostic> {
         if !matches!(
             element_ty,
             Type::Char | Type::SignedChar | Type::UnsignedChar
         ) {
-            return Err(SemanticError {
-                message: format!(
-                    "cannot initialize array of type '{}' from string literal",
-                    self.types.display(element_ty)
-                ),
-                span,
-            });
+            return Err(ErrorKind::InvalidStringInitializer {
+                ty: self.types.display(element_ty).to_string(),
+            }
+            .at(span));
         }
 
         let initialized_len = bytes.len() + 1;
         if initialized_len > array_len {
-            return Err(SemanticError {
-                message: format!(
-                  "string literal initializer has {initialized_len} bytes including NUL, but array
-                  has length {array_len}"
-              ),
-                span,
-            });
+            return Err(ErrorKind::StringInitializerTooLong {
+                initialized_len,
+                array_len,
+            }
+            .at(span));
         }
 
         let mut values = Vec::with_capacity(initialized_len);
@@ -2011,7 +1833,7 @@ impl Checker {
         target_ty: &Type,
         name_span: Span,
         initializer: &Initializer,
-    ) -> Result<TypedInitializer, SemanticError> {
+    ) -> Result<TypedInitializer, Diagnostic> {
         match (target_ty, initializer) {
             (
                 Type::Array { element, len },
@@ -2028,26 +1850,21 @@ impl Checker {
                 let mut typed_values = vec![];
 
                 if values.len() > *array_len {
-                    return Err(SemanticError {
-                        message: format!(
-                            "array initializer list must have <= '{array_len}' elements, has '{}' elements",
-                            values.len()
-                        ),
-                        span: name_span,
-                    });
+                    return Err(ErrorKind::ExcessArrayInitializers {
+                        array_len: *array_len,
+                        count: values.len(),
+                    }
+                    .at(name_span));
                 }
 
                 for value in values {
                     let typed_value = self.check_expr(value)?;
                     if !Self::is_assignable_expr(element_ty, &typed_value) {
-                        return Err(SemanticError {
-                            message: format!(
-                                "cannot assign value of type '{}' to array of type '{}'",
-                                self.types.display(&typed_value.ty),
-                                self.types.display(element_ty)
-                            ),
-                            span: typed_value.diagnostic_span(),
-                        });
+                        return Err(ErrorKind::InvalidArrayElement {
+                            source: self.types.display(&typed_value.ty).to_string(),
+                            target: self.types.display(element_ty).to_string(),
+                        }
+                        .at(typed_value.diagnostic_span()));
                     }
                     typed_values.push(Self::implicit_cast(typed_value, element_ty));
                 }
@@ -2058,46 +1875,30 @@ impl Checker {
                 // Scalars must be initialized with an Expr
                 let typed_init = self.check_expr(init_expr)?;
                 if !Self::is_assignable_expr(target_ty, &typed_init) {
-                    return Err(SemanticError {
-                        message: format!(
-                            "cannot assign value of type '{}' to variable of type '{}'",
-                            self.types.display(&typed_init.ty),
-                            self.types.display(target_ty)
-                        ),
-                        span: typed_init.diagnostic_span(),
-                    });
+                    return Err(ErrorKind::InvalidAssignment {
+                        source: self.types.display(&typed_init.ty).to_string(),
+                        target: self.types.display(target_ty).to_string(),
+                    }
+                    .at(typed_init.diagnostic_span()));
                 }
 
                 Ok(TypedInitializer::Expr(Self::implicit_cast(
                     typed_init, target_ty,
                 )))
             }
-            (Type::Array { .. }, Initializer::Expr(_)) => Err(SemanticError {
-                message: "array must be initialized with list".to_string(),
-                span: name_span,
-            }),
-            (ty, Initializer::List(_)) if ty.is_scalar() => Err(SemanticError {
-                message: format!(
-                    "cannot initialize scalar type '{}' with list",
-                    self.types.display(target_ty)
-                ),
-                span: name_span,
-            }),
-            (Type::IncompleteArray { .. }, _) => Err(SemanticError {
-                message: "array size must be specified or inferred from an initializer".to_string(),
-                span: name_span,
-            }),
-            (Type::Function(_) | Type::Void, _) => Err(SemanticError {
-                message: format!(
-                    "'{}' type is not an object type",
-                    self.types.display(target_ty)
-                ),
-                span: name_span,
-            }),
-            (Type::Struct(_), _) => Err(SemanticError {
-                message: "struct initializers are not supported".to_string(),
-                span: name_span,
-            }),
+            (Type::Array { .. }, Initializer::Expr(_)) => {
+                Err(ErrorKind::ExpectedArrayInitializerList.at(name_span))
+            }
+            (ty, Initializer::List(_)) if ty.is_scalar() => Err(ErrorKind::ScalarInitializerList {
+                ty: self.types.display(target_ty).to_string(),
+            }
+            .at(name_span)),
+            (Type::IncompleteArray { .. }, _) => Err(ErrorKind::MissingArrayBound.at(name_span)),
+            (Type::Function(_) | Type::Void, _) => Err(ErrorKind::NotObjectType {
+                ty: self.types.display(target_ty).to_string(),
+            }
+            .at(name_span)),
+            (Type::Struct(_), _) => Err(ErrorKind::UnsupportedStructInitializer.at(name_span)),
             _ => unreachable!("all cases caught above"),
         }
     }
@@ -2106,7 +1907,7 @@ impl Checker {
         ty: &Type,
         init: Option<&Initializer>,
         span: Span,
-    ) -> Result<Type, SemanticError> {
+    ) -> Result<Type, Diagnostic> {
         match (ty, init) {
             (
                 Type::IncompleteArray { element },
@@ -2129,10 +1930,7 @@ impl Checker {
                     len: values.len(),
                 })
             }
-            (Type::IncompleteArray { .. }, _) => Err(SemanticError {
-                message: "array size must be specified or inferred from an initializer".to_string(),
-                span,
-            }),
+            (Type::IncompleteArray { .. }, _) => Err(ErrorKind::MissingArrayBound.at(span)),
 
             _ => Ok(ty.clone()),
         }
@@ -2143,16 +1941,13 @@ impl Checker {
         cond: &Expr,
         body: &Statement,
         span: Span,
-    ) -> Result<TypedStatement, SemanticError> {
+    ) -> Result<TypedStatement, Diagnostic> {
         let typed_cond = self.check_expr(cond)?;
         if !typed_cond.ty.is_integer() {
-            return Err(SemanticError {
-                message: format!(
-                    "switch condition must be integer type, found '{}'",
-                    self.types.display(&typed_cond.ty)
-                ),
-                span: typed_cond.diagnostic_span(),
-            });
+            return Err(ErrorKind::NonIntegerSwitch {
+                ty: self.types.display(&typed_cond.ty).to_string(),
+            }
+            .at(typed_cond.diagnostic_span()));
         }
         let promoted_type = typed_cond
             .ty
@@ -2174,12 +1969,9 @@ impl Checker {
         value: &Expr,
         body: &Statement,
         span: Span,
-    ) -> Result<TypedStatement, SemanticError> {
+    ) -> Result<TypedStatement, Diagnostic> {
         if self.switch_stack.is_empty() {
-            return Err(SemanticError {
-                message: "cannot declare 'case' outside of 'switch' context".to_string(),
-                span,
-            });
+            return Err(ErrorKind::CaseOutsideSwitch.at(span));
         }
 
         let const_value = self.eval_integer_constant_expr(value)?;
@@ -2192,10 +1984,7 @@ impl Checker {
             _ => unreachable!(),
         };
         if !self.add_case_to_switch(promoted_value) {
-            return Err(SemanticError {
-                message: format!("duplicate case value '{promoted_value}'"),
-                span,
-            });
+            return Err(ErrorKind::DuplicateCase { promoted_value }.at(span));
         }
 
         let typed_body = self.check_statement(body)?;
@@ -2210,18 +1999,12 @@ impl Checker {
         &mut self,
         body: &Statement,
         span: Span,
-    ) -> Result<TypedStatement, SemanticError> {
+    ) -> Result<TypedStatement, Diagnostic> {
         if self.switch_stack.is_empty() {
-            return Err(SemanticError {
-                message: "cannot declare 'default' outside of 'switch' context".to_string(),
-                span,
-            });
+            return Err(ErrorKind::DefaultOutsideSwitch.at(span));
         }
         if !self.add_default_to_switch() {
-            return Err(SemanticError {
-                message: "duplicate default label".to_string(),
-                span,
-            });
+            return Err(ErrorKind::DuplicateDefault.at(span));
         }
         let typed_body = self.check_statement(body)?;
         Ok(TypedStatement::Default {
@@ -2233,7 +2016,7 @@ impl Checker {
     fn check_local_decl_group(
         &mut self,
         group: &DeclarationGroup,
-    ) -> Result<Vec<TypedLocalDecl>, SemanticError> {
+    ) -> Result<Vec<TypedLocalDecl>, Diagnostic> {
         let base_ty = self.resolve_type(&group.base_ty, group.spec_span)?;
         let mut typed_declarations = vec![];
         for init_decl in &group.declarators {
@@ -2243,10 +2026,7 @@ impl Checker {
                 .expect("requires named declarator");
             let ty = self.apply_declarator(base_ty.clone(), &init_decl.declarator, span)?;
             if matches!(ty, Type::Function(_)) {
-                return Err(SemanticError {
-                    message: "function declarations are not supported inside blocks".to_string(),
-                    span,
-                });
+                return Err(ErrorKind::UnsupportedBlockFunction.at(span));
             }
             let ty = Self::complete_decl_type_from_initializer(
                 &ty,
@@ -2272,7 +2052,7 @@ impl Checker {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn check_statement(&mut self, statement: &Statement) -> Result<TypedStatement, SemanticError> {
+    fn check_statement(&mut self, statement: &Statement) -> Result<TypedStatement, Diagnostic> {
         match statement {
             Statement::Return { expr, span } => {
                 if let Some(expr) = expr {
@@ -2283,23 +2063,17 @@ impl Checker {
                         .as_ref()
                         .expect("return statement checked outside function");
                     if return_type == &Type::Void {
-                        return Err(SemanticError {
-                            message: format!(
-                                "function returning '{}' cannot have a return value",
-                                self.types.display(return_type)
-                            ),
-                            span: expr.diagnostic_span(),
-                        });
+                        return Err(ErrorKind::UnexpectedReturnValue {
+                            ty: self.types.display(return_type).to_string(),
+                        }
+                        .at(expr.diagnostic_span()));
                     }
                     if !Self::is_assignable_expr(return_type, &typed_expr) {
-                        return Err(SemanticError {
-                            message: format!(
-                                "cannot return value of type '{}' from function returning '{}'",
-                                self.types.display(&typed_expr.ty),
-                                self.types.display(return_type)
-                            ),
-                            span: expr.diagnostic_span(),
-                        });
+                        return Err(ErrorKind::InvalidReturnType {
+                            source: self.types.display(&typed_expr.ty).to_string(),
+                            target: self.types.display(return_type).to_string(),
+                        }
+                        .at(expr.diagnostic_span()));
                     }
                     Ok(TypedStatement::Return(Some(Self::implicit_cast(
                         typed_expr,
@@ -2311,13 +2085,10 @@ impl Checker {
                         .as_ref()
                         .expect("return statement checked outside function");
                     if return_type != &Type::Void {
-                        return Err(SemanticError {
-                            message: format!(
-                                "function returning '{}' requires a return value",
-                                self.types.display(return_type)
-                            ),
-                            span: *span,
-                        });
+                        return Err(ErrorKind::MissingReturnValue {
+                            ty: self.types.display(return_type).to_string(),
+                        }
+                        .at(*span));
                     }
                     Ok(TypedStatement::Return(None))
                 }
@@ -2348,7 +2119,7 @@ impl Checker {
             }
             Statement::While { cond, body } => {
                 self.enter_loop();
-                let res = (|| -> Result<TypedStatement, SemanticError> {
+                let res = (|| -> Result<TypedStatement, Diagnostic> {
                     let typed_cond = self.check_expr(cond)?;
                     let typed_body = self.check_statement(body)?;
 
@@ -2362,7 +2133,7 @@ impl Checker {
             }
             Statement::DoWhile { body, cond } => {
                 self.enter_loop();
-                let res = (|| -> Result<TypedStatement, SemanticError> {
+                let res = (|| -> Result<TypedStatement, Diagnostic> {
                     let typed_body = self.check_statement(body)?;
                     let typed_cond = self.check_expr(cond)?;
 
@@ -2383,7 +2154,7 @@ impl Checker {
                 self.enter_loop();
                 self.enter_scope();
 
-                let res = (|| -> Result<TypedStatement, SemanticError> {
+                let res = (|| -> Result<TypedStatement, Diagnostic> {
                     let typed_init = if let Some(init_statement) = init {
                         Some(self.check_statement(init_statement)?)
                     } else {
@@ -2418,19 +2189,13 @@ impl Checker {
             }
             Statement::Break { span } => {
                 if !self.in_loop() && !self.in_switch() {
-                    return Err(SemanticError {
-                        message: "cannot use 'break' outside of a loop or switch".to_string(),
-                        span: *span,
-                    });
+                    return Err(ErrorKind::BreakOutsideLoop.at(*span));
                 }
                 Ok(TypedStatement::Break { span: *span })
             }
             Statement::Continue { span } => {
                 if !self.in_loop() {
-                    return Err(SemanticError {
-                        message: "cannot use 'continue' outside of a loop".to_string(),
-                        span: *span,
-                    });
+                    return Err(ErrorKind::ContinueOutsideLoop.at(*span));
                 }
                 Ok(TypedStatement::Continue { span: *span })
             }
@@ -2446,9 +2211,9 @@ impl Checker {
         }
     }
 
-    fn check_block(&mut self, body: &[Statement]) -> Result<TypedStatement, SemanticError> {
+    fn check_block(&mut self, body: &[Statement]) -> Result<TypedStatement, Diagnostic> {
         self.enter_scope();
-        let res = (|| -> Result<TypedStatement, SemanticError> {
+        let res = (|| -> Result<TypedStatement, Diagnostic> {
             let mut typed_body = vec![];
             for statement in body {
                 typed_body.push(self.check_statement(statement)?);
@@ -2460,10 +2225,7 @@ impl Checker {
         res
     }
 
-    fn check_function_def(
-        &mut self,
-        function: &FunctionDef,
-    ) -> Result<TypedFunction, SemanticError> {
+    fn check_function_def(&mut self, function: &FunctionDef) -> Result<TypedFunction, Diagnostic> {
         self.enter_scope();
         let (name, name_span) = function
             .declarator
@@ -2474,7 +2236,7 @@ impl Checker {
             .current_function_return_type
             .replace(function_symbol.return_type.clone());
 
-        let res = (|| -> Result<TypedFunction, SemanticError> {
+        let res = (|| -> Result<TypedFunction, Diagnostic> {
             let mut typed_params = vec![];
             let params = function
                 .declarator
@@ -2482,10 +2244,7 @@ impl Checker {
                 .expect("expected function declarator");
             for (resolved_ty, param) in function_symbol.param_types.iter().zip(params) {
                 let Some((name, name_span)) = param.declarator.name() else {
-                    return Err(SemanticError {
-                        message: "expected parameter name in function definition".to_string(),
-                        span: param.spec_span,
-                    });
+                    return Err(ErrorKind::MissingParameterName.at(param.spec_span));
                 };
                 let symbol = self.declare_local(resolved_ty, name, name_span)?;
                 typed_params.push(TypedParam {
@@ -2518,7 +2277,7 @@ impl Checker {
     fn check_global_decl(
         &mut self,
         global: &InitDeclarator,
-    ) -> Result<TypedGlobalDecl, SemanticError> {
+    ) -> Result<TypedGlobalDecl, Diagnostic> {
         let (name, name_span) = global.declarator.name().expect("must be named declarator");
         let global_symbol = self.resolve_global_object(name, name_span)?;
         let typed_init = global
@@ -2549,13 +2308,10 @@ impl Checker {
         })
     }
 
-    fn check_main_function(&self, span: Span) -> Result<(), SemanticError> {
+    fn check_main_function(&self, span: Span) -> Result<(), Diagnostic> {
         match self.global_symbols.get("main") {
             Some(GlobalOrdinarySymbol::Function(_)) => Ok(()),
-            _ => Err(SemanticError {
-                message: "no 'main' function found".to_string(),
-                span,
-            }),
+            _ => Err(ErrorKind::MissingMain.at(span)),
         }
     }
 
@@ -2580,7 +2336,7 @@ impl Checker {
         }
     }
 
-    fn declare_external_group(&mut self, group: &DeclarationGroup) -> Result<(), SemanticError> {
+    fn declare_external_group(&mut self, group: &DeclarationGroup) -> Result<(), Diagnostic> {
         if group.storage_class == Some(StorageClass::Typedef) {
             return self.check_typedef_group(group);
         }
@@ -2594,10 +2350,7 @@ impl Checker {
             match ty {
                 Type::Function(function_type) => {
                     if decl.initializer.is_some() {
-                        return Err(SemanticError {
-                            message: "function declaration cannot have an initializer".to_string(),
-                            span: group.spec_span,
-                        });
+                        return Err(ErrorKind::FunctionInitializer.at(group.spec_span));
                     }
 
                     self.declare_function_signature(
@@ -2622,7 +2375,7 @@ impl Checker {
         Ok(())
     }
 
-    fn declare_function_def(&mut self, function: &FunctionDef) -> Result<(), SemanticError> {
+    fn declare_function_def(&mut self, function: &FunctionDef) -> Result<(), Diagnostic> {
         let (name, name_span) = function
             .declarator
             .name()
@@ -2642,7 +2395,7 @@ impl Checker {
 ///
 /// # Errors
 ///
-/// Returns a [`SemanticError`] when the program violates the currently supported
+/// Returns a [`Diagnostic`] when the program violates the currently supported
 /// semantic rules, such as using undeclared variables, redeclaring locals, or
 /// applying operators to unsupported operand types.
 ///
@@ -2651,7 +2404,7 @@ impl Checker {
 /// Panics if a manually constructed AST violates parser invariants, such as
 /// an unnamed file-scope object or a function definition without a function
 /// declarator.
-pub fn check(program: &Program) -> Result<TypedProgram, SemanticError> {
+pub fn check(program: &Program) -> Result<TypedProgram, Diagnostic> {
     let mut checker = Checker::new();
 
     for decl in &program.declarations {

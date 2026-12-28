@@ -1,8 +1,9 @@
 use rivet::ast::{IntLiteralBase, IntLiteralSuffix};
-use rivet::lexer::{LexError, Token, TokenKind, lex};
+use rivet::diagnostics::{Diagnostic, ErrorCode, ErrorKind};
+use rivet::lexer::{Token, TokenKind, lex};
 use rivet::source::{DUMMY_FILE_ID, Span};
 
-fn lex_with_struct(source: &str) -> Result<Vec<Token>, LexError> {
+fn lex_with_struct(source: &str) -> Result<Vec<Token>, Diagnostic> {
     lex(source, DUMMY_FILE_ID)
 }
 
@@ -664,7 +665,7 @@ fn rejects_out_of_range_octal_escapes_at_the_escape_span() {
     for source in [r"'\400'", r#""abc\777""#] {
         let err = lex_with_struct(source).expect_err("escape exceeds one byte");
         let start = source.find('\\').unwrap();
-        assert_eq!(err.message, "octal escape sequence out of range");
+        assert_eq!(err.code(), ErrorCode::OctalEscapeOutOfRange);
         assert_eq!(err.span, Span::new(DUMMY_FILE_ID, start, start + 4));
     }
 }
@@ -697,10 +698,7 @@ fn hex_escapes_require_at_least_one_digit() {
     for source in [r"'\x'", r#""abc\xG""#] {
         let err = lex_with_struct(source).expect_err("missing hex digit");
         let start = source.find('\\').unwrap();
-        assert_eq!(
-            err.message,
-            "hexadecimal escape sequence requires at least one digit"
-        );
+        assert_eq!(err.code(), ErrorCode::MissingHexEscapeDigit);
         assert_eq!(err.span, Span::new(DUMMY_FILE_ID, start, start + 2));
     }
 }
@@ -710,7 +708,7 @@ fn hex_escapes_require_at_least_one_digit() {
 fn rejects_hex_escapes_larger_than_one_byte() {
     for source in [r"'\x100'", r#""\xFFFFFFFFFFFFFFFFFFFF""#] {
         let err = lex_with_struct(source).expect_err("escape exceeds one byte");
-        assert_eq!(err.message, "hexadecimal escape sequence out of range");
+        assert_eq!(err.code(), ErrorCode::HexEscapeOutOfRange);
     }
 }
 
@@ -718,7 +716,7 @@ fn rejects_hex_escapes_larger_than_one_byte() {
 fn trailing_backslash_reports_unterminated_escape_sequence() {
     for source in ["'\\", "\"abc\\"] {
         let err = lex_with_struct(source).expect_err("lexing should fail");
-        assert_eq!(err.message, "unterminated escape sequence");
+        assert_eq!(err.code(), ErrorCode::UnterminatedEscape);
         assert_eq!(err.span.start, source.len() - 1);
         assert_eq!(err.span.end, source.len());
     }
@@ -805,7 +803,7 @@ fn lexes_string_literal_spans() {
 fn rejects_empty_char_literal() {
     let err = lex_with_struct("''").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "empty character constant");
+    assert_eq!(err.code(), ErrorCode::EmptyCharacter);
     assert_eq!(
         err.span,
         Span {
@@ -820,7 +818,7 @@ fn rejects_empty_char_literal() {
 fn rejects_unterminated_char_literal() {
     let err = lex_with_struct("'A").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unterminated character constant");
+    assert_eq!(err.code(), ErrorCode::UnterminatedCharacter);
     assert_eq!(
         err.span,
         Span {
@@ -836,7 +834,7 @@ fn rejects_unterminated_char_literal() {
 fn rejects_unknown_char_literal_escape() {
     let err = lex_with_struct("'\\q'").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unknown escape sequence '\\q'");
+    assert_eq!(err.kind, ErrorKind::UnknownEscape { c: 'q' });
     assert_eq!(
         err.span,
         Span {
@@ -852,7 +850,7 @@ fn rejects_unknown_char_literal_escape() {
 fn rejects_unterminated_string_literal() {
     let err = lex_with_struct("\"abc").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unterminated string literal");
+    assert_eq!(err.code(), ErrorCode::UnterminatedString);
     assert_eq!(
         err.span,
         Span {
@@ -868,7 +866,7 @@ fn rejects_unterminated_string_literal() {
 fn rejects_newline_in_string_literal() {
     let err = lex_with_struct("\"abc\n\"").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unterminated string literal");
+    assert_eq!(err.code(), ErrorCode::UnterminatedString);
     assert_eq!(
         err.span,
         Span {
@@ -884,7 +882,7 @@ fn rejects_newline_in_string_literal() {
 fn rejects_unknown_string_literal_escape() {
     let err = lex_with_struct(r#""\q""#).expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unknown escape sequence '\\q'");
+    assert_eq!(err.kind, ErrorKind::UnknownEscape { c: 'q' });
     assert_eq!(
         err.span,
         Span {
@@ -899,7 +897,7 @@ fn rejects_unknown_string_literal_escape() {
 fn rejects_non_ascii_string_literal() {
     let err = lex_with_struct("\"é\"").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "non-ASCII string literals are not supported");
+    assert_eq!(err.code(), ErrorCode::UnsupportedNonAsciiString);
     assert_eq!(
         err.span,
         Span {
@@ -914,7 +912,7 @@ fn rejects_non_ascii_string_literal() {
 fn rejects_multi_character_literal() {
     let err = lex_with_struct("'ab'").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "multi-character constants are not supported");
+    assert_eq!(err.code(), ErrorCode::UnsupportedMultiCharacter);
     assert_eq!(
         err.span,
         Span {
@@ -1156,7 +1154,7 @@ fn rejects_unterminated_block_comment() {
     let source = "return /* unterminated";
     let err = lex_with_struct(source).expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unterminated block comment");
+    assert_eq!(err.code(), ErrorCode::UnterminatedComment);
     assert_eq!(
         err.span,
         Span {
@@ -1171,7 +1169,7 @@ fn rejects_unterminated_block_comment() {
 fn rejects_unknown_characters() {
     let err = lex_with_struct("int main @").expect_err("lexing should fail");
 
-    assert_eq!(err.message, "unexpected character '@'");
+    assert_eq!(err.kind, ErrorKind::UnexpectedCharacter { ch: '@' });
     assert_eq!(
         err.span,
         Span {

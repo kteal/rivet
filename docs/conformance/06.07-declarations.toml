@@ -73,9 +73,11 @@ domain = "language"
 "6.7.4.1/const" = "Parse const including repeated qualifiers, without preserving it."
 "6.7.11p12/scalar" = "Convert scalar expression initializers to object type."
 
+[gap]
+"6.7.2/extern-object" = "Leave storage undefined for a file-scope extern object declaration without an initializer or prior definition."
+
 [unimplemented]
 "6.7.2/static-local" = "Preserve block-scope static objects across calls."
-"6.7.2/extern-object" = "Accept extern object declarations."
 "6.7.2/register" = "Enforce register object constraints."
 "6.7.2/constexpr" = "Declare constexpr objects."
 "6.7.3.1/long-long" = "Support long long and unsigned long long."

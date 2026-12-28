@@ -2,57 +2,23 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::diagnostics::{Diagnostic, ErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::source::{SourceMap, Span};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ProcessError {
-    Local(PreprocessError),
-    File(PreprocessFileError),
-}
-
-impl From<PreprocessError> for ProcessError {
-    fn from(value: PreprocessError) -> Self {
-        Self::Local(value)
-    }
-}
-
-impl From<PreprocessFileError> for ProcessError {
-    fn from(value: PreprocessFileError) -> Self {
-        Self::File(value)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum PreprocessFileError {
     Io {
         path: PathBuf,
-        message: String,
+        source: std::io::Error,
     },
-    Lex {
-        path: PathBuf,
-        source: String,
-        span: Span,
-        message: String,
-    },
-    Preprocess {
-        path: PathBuf,
-        source: String,
-        span: Span,
-        message: String,
-    },
+    Diagnostic(Diagnostic),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreprocessError {
-    pub message: String,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreprocessedFile {
-    pub tokens: Vec<Token>,
-    pub source_map: SourceMap,
+impl From<Diagnostic> for PreprocessFileError {
+    fn from(value: Diagnostic) -> Self {
+        Self::Diagnostic(value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +75,7 @@ impl TokenScanner {
         }
     }
 
-    fn expect(&mut self, expected: &TokenKind, name_span: Span) -> Result<Token, PreprocessError> {
+    fn expect(&mut self, expected: &TokenKind, name_span: Span) -> Result<Token, Diagnostic> {
         let token = self.advance();
 
         if let Some(token) = &token
@@ -117,19 +83,17 @@ impl TokenScanner {
         {
             Ok(token.clone())
         } else if let Some(token) = token {
-            Err(PreprocessError {
-                message: format!("expected {expected:?}, found {:?}", token.kind),
-                span: token.span,
-            })
+            Err(ErrorKind::ExpectedToken {
+                expected: format!("{expected:?}"),
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span))
         } else {
-            Err(PreprocessError {
-                message: "reached EOF".to_string(),
-                span: name_span,
-            })
+            Err(ErrorKind::UnexpectedEndOfInput.at(name_span))
         }
     }
 
-    fn parse_macro_args(&mut self, name_span: Span) -> Result<Vec<Vec<Token>>, PreprocessError> {
+    fn parse_macro_args(&mut self, name_span: Span) -> Result<Vec<Vec<Token>>, Diagnostic> {
         let open_token = self.expect(&TokenKind::LParen, name_span)?;
         let mut args = vec![];
         let mut current_arg = vec![];
@@ -142,10 +106,7 @@ impl TokenScanner {
 
         loop {
             let Some(token) = self.advance() else {
-                return Err(PreprocessError {
-                    message: "reached unterminated '(' in macro invocation".to_string(),
-                    span: name_span,
-                });
+                return Err(ErrorKind::UnterminatedMacroInvocation.at(name_span));
             };
 
             if token.kind == TokenKind::LParen {
@@ -162,10 +123,7 @@ impl TokenScanner {
                 args.push(current_arg);
                 current_arg = vec![];
             } else if token.kind == TokenKind::Eof {
-                return Err(PreprocessError {
-                    message: "unterminated '(' (reached EOF), needs ')'".to_string(),
-                    span: open_token.span,
-                });
+                return Err(ErrorKind::UnterminatedParenthesis.at(open_token.span));
             } else {
                 current_arg.push(token);
             }
@@ -232,43 +190,41 @@ impl<'a> IfExprParser<'a> {
         }
     }
 
-    fn expect(&mut self, expected: &TokenKind, span: Span) -> Result<(), PreprocessError> {
+    fn expect(&mut self, expected: &TokenKind, span: Span) -> Result<(), Diagnostic> {
         let Some(token) = self.advance() else {
-            return Err(PreprocessError {
-                message: format!("expected {expected:?}, reached end of #if expression"),
-                span,
-            });
+            return Err(ErrorKind::ExpectedTokenInIf {
+                expected: format!("{expected:?}"),
+            }
+            .at(span));
         };
 
         if &token.kind == expected {
             Ok(())
         } else {
-            Err(PreprocessError {
-                message: format!("expected {expected:?}, found {:?}", token.kind),
-                span: token.span,
-            })
+            Err(ErrorKind::ExpectedToken {
+                expected: format!("{expected:?}"),
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span))
         }
     }
 
-    fn parse(mut self) -> Result<u64, PreprocessError> {
+    fn parse(mut self) -> Result<u64, Diagnostic> {
         if self.is_done() {
-            return Err(PreprocessError {
-                message: "expected #if expression".to_string(),
-                span: self.fallback_span,
-            });
+            return Err(ErrorKind::ExpectedIfExpression.at(self.fallback_span));
         }
 
         let value = self.parse_logical_or()?;
         if let Some(token) = self.peek() {
-            return Err(PreprocessError {
-                message: format!("unexpected token in #if expression: {:?}", token.kind),
-                span: token.span,
-            });
+            return Err(ErrorKind::UnexpectedIfToken {
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span));
         }
         Ok(value)
     }
 
-    fn parse_logical_or(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_logical_or(&mut self) -> Result<u64, Diagnostic> {
         let mut value = self.parse_logical_and()?;
         while self.peek_kind() == Some(&TokenKind::PipePipe) {
             self.advance();
@@ -278,7 +234,7 @@ impl<'a> IfExprParser<'a> {
         Ok(value)
     }
 
-    fn parse_logical_and(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_logical_and(&mut self) -> Result<u64, Diagnostic> {
         let mut value = self.parse_equality()?;
         while self.peek_kind() == Some(&TokenKind::AmpersandAmpersand) {
             self.advance();
@@ -288,7 +244,7 @@ impl<'a> IfExprParser<'a> {
         Ok(value)
     }
 
-    fn parse_equality(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_equality(&mut self) -> Result<u64, Diagnostic> {
         let mut value = self.parse_relational()?;
         loop {
             match self.peek_kind() {
@@ -307,7 +263,7 @@ impl<'a> IfExprParser<'a> {
         }
     }
 
-    fn parse_relational(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_relational(&mut self) -> Result<u64, Diagnostic> {
         let mut value = self.parse_unary()?;
         loop {
             match self.peek_kind() {
@@ -336,7 +292,7 @@ impl<'a> IfExprParser<'a> {
         }
     }
 
-    fn parse_unary(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_unary(&mut self) -> Result<u64, Diagnostic> {
         if self.peek_kind() == Some(&TokenKind::Bang) {
             self.advance();
             let value = self.parse_unary()?;
@@ -345,12 +301,9 @@ impl<'a> IfExprParser<'a> {
         self.parse_primary()
     }
 
-    fn parse_primary(&mut self) -> Result<u64, PreprocessError> {
+    fn parse_primary(&mut self) -> Result<u64, Diagnostic> {
         let Some(token) = self.advance() else {
-            return Err(PreprocessError {
-                message: "expected #if expression".to_string(),
-                span: self.fallback_span,
-            });
+            return Err(ErrorKind::ExpectedIfExpression.at(self.fallback_span));
         };
 
         match &token.kind {
@@ -362,27 +315,21 @@ impl<'a> IfExprParser<'a> {
                 self.expect(&TokenKind::RParen, token.span)?;
                 Ok(value)
             }
-            _ => Err(PreprocessError {
-                message: format!("unexpected token in #if expression: {:?}", token.kind),
-                span: token.span,
-            }),
+            _ => Err(ErrorKind::UnexpectedIfToken {
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span)),
         }
     }
 
-    fn parse_defined(&mut self, defined_span: Span) -> Result<u64, PreprocessError> {
+    fn parse_defined(&mut self, defined_span: Span) -> Result<u64, Diagnostic> {
         if self.peek_kind() == Some(&TokenKind::LParen) {
             self.advance();
             let Some(token) = self.advance() else {
-                return Err(PreprocessError {
-                    message: "expected macro name after 'defined('".to_string(),
-                    span: defined_span,
-                });
+                return Err(ErrorKind::ExpectedParenthesizedMacroName.at(defined_span));
             };
             let TokenKind::Ident(name) = &token.kind else {
-                return Err(PreprocessError {
-                    message: "expected macro name after 'defined('".to_string(),
-                    span: token.span,
-                });
+                return Err(ErrorKind::ExpectedParenthesizedMacroName.at(token.span));
             };
             let is_defined = self.macros.contains_key(name);
             self.expect(&TokenKind::RParen, token.span)?;
@@ -390,21 +337,15 @@ impl<'a> IfExprParser<'a> {
         }
 
         let Some(token) = self.advance() else {
-            return Err(PreprocessError {
-                message: "expected macro name after 'defined'".to_string(),
-                span: defined_span,
-            });
+            return Err(ErrorKind::ExpectedDefinedMacroName.at(defined_span));
         };
         let TokenKind::Ident(name) = &token.kind else {
-            return Err(PreprocessError {
-                message: "expected macro name after 'defined'".to_string(),
-                span: token.span,
-            });
+            return Err(ErrorKind::ExpectedDefinedMacroName.at(token.span));
         };
         Ok(u64::from(self.macros.contains_key(name)))
     }
 
-    fn eval_identifier(&self, name: &str, span: Span) -> Result<u64, PreprocessError> {
+    fn eval_identifier(&self, name: &str, span: Span) -> Result<u64, Diagnostic> {
         let Some(macro_def) = self.macros.get(name) else {
             return Ok(0);
         };
@@ -418,15 +359,9 @@ impl<'a> IfExprParser<'a> {
                     },
                 ] => Ok(*value),
                 [] => Ok(0),
-                _ => Err(PreprocessError {
-                    message: "unsupported #if macro replacement".to_string(),
-                    span,
-                }),
+                _ => Err(ErrorKind::UnsupportedIfReplacement.at(span)),
             },
-            MacroDef::FunctionLike { .. } => Err(PreprocessError {
-                message: "unsupported #if expression".to_string(),
-                span,
-            }),
+            MacroDef::FunctionLike { .. } => Err(ErrorKind::UnsupportedIfExpression.at(span)),
         }
     }
 }
@@ -434,16 +369,11 @@ impl<'a> IfExprParser<'a> {
 struct InputScanner {
     tokens: Vec<Token>,
     pos: usize,
-    path: Option<PathBuf>,
 }
 
 impl InputScanner {
-    fn new(tokens: Vec<Token>, path: Option<&Path>) -> Self {
-        Self {
-            tokens,
-            pos: 0,
-            path: path.map(Path::to_path_buf),
-        }
+    const fn new(tokens: Vec<Token>) -> Self {
+        Self { tokens, pos: 0 }
     }
 
     fn peek(&self) -> &Token {
@@ -478,20 +408,21 @@ impl InputScanner {
         }
     }
 
-    fn expect(&mut self, expected: &TokenKind) -> Result<Token, PreprocessError> {
+    fn expect(&mut self, expected: &TokenKind) -> Result<Token, Diagnostic> {
         let token = self.advance();
 
         if &token.kind == expected {
             Ok(token)
         } else {
-            Err(PreprocessError {
-                message: format!("expected {expected:?}, found {:?}", token.kind),
-                span: token.span,
-            })
+            Err(ErrorKind::ExpectedToken {
+                expected: format!("{expected:?}"),
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span))
         }
     }
 
-    fn expect_ident(&mut self) -> Result<(String, Span), PreprocessError> {
+    fn expect_ident(&mut self) -> Result<(String, Span), Diagnostic> {
         let token = self.advance();
 
         match token {
@@ -500,24 +431,22 @@ impl InputScanner {
                 span,
             } => Ok((name, span)),
 
-            token => Err(PreprocessError {
-                message: format!("expected identifier token, got '{:?}'", token.kind),
-                span: token.span,
-            }),
+            token => Err(ErrorKind::ExpectedIdentifier {
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span)),
         }
     }
 
-    fn expect_include_name(&mut self) -> Result<IncludeName, PreprocessError> {
+    fn expect_include_name(&mut self) -> Result<IncludeName, Diagnostic> {
         let token = self.advance();
         match token {
             Token {
                 kind: TokenKind::StringLiteral(bytes),
                 span,
             } => {
-                let name = String::from_utf8(bytes).map_err(|_| PreprocessError {
-                    message: "failed to convert bytes to string".to_string(),
-                    span,
-                })?;
+                let name = String::from_utf8(bytes)
+                    .map_err(|_| ErrorKind::InvalidIncludeEncoding.at(span))?;
                 Ok(IncludeName {
                     kind: IncludeKind::Quoted,
                     name,
@@ -567,18 +496,15 @@ impl InputScanner {
                             break;
                         }
                         token => {
-                            return Err(PreprocessError {
-                                message: format!("unexpected '{:?}' in include path", token.kind),
-                                span: token.span,
-                            });
+                            return Err(ErrorKind::UnexpectedIncludeToken {
+                                found: format!("{:?}", token.kind),
+                            }
+                            .at(token.span));
                         }
                     }
                 }
                 if include_path.is_empty() {
-                    return Err(PreprocessError {
-                        message: "empty angle include path".to_string(),
-                        span,
-                    });
+                    return Err(ErrorKind::EmptyIncludePath.at(span));
                 }
                 Ok(IncludeName {
                     kind: IncludeKind::Angle,
@@ -586,10 +512,7 @@ impl InputScanner {
                     span,
                 })
             }
-            token => Err(PreprocessError {
-                message: "expected include path".to_string(),
-                span: token.span,
-            }),
+            token => Err(ErrorKind::ExpectedIncludePath.at(token.span)),
         }
     }
 
@@ -621,42 +544,21 @@ impl InputScanner {
         }
         output
     }
-
-    fn resolve_quoted_include_path(
-        &self,
-        file_name: &str,
-        span: Span,
-    ) -> Result<PathBuf, PreprocessError> {
-        self.path.as_ref().map_or_else(
-            || {
-                Err(PreprocessError {
-                    message: "cannot resolve quoted include without source file path".to_string(),
-                    span,
-                })
-            },
-            |path| {
-                Ok(path
-                    .parent()
-                    .expect("file not in a directory")
-                    .join(file_name))
-            },
-        )
-    }
 }
 
-struct Preprocessor {
+struct Preprocessor<'a> {
     macros: HashMap<String, MacroDef>,
     conditionals: Vec<ConditionalFrame>,
-    source_map: SourceMap,
+    source_map: &'a mut SourceMap,
     include_dirs: Vec<PathBuf>,
 }
 
-impl Preprocessor {
-    fn new() -> Self {
+impl<'a> Preprocessor<'a> {
+    fn new(source_map: &'a mut SourceMap) -> Self {
         Self {
             macros: HashMap::new(),
             conditionals: vec![],
-            source_map: SourceMap::new(),
+            source_map,
             include_dirs: vec![PathBuf::from("tests/programs/include")],
         }
     }
@@ -671,20 +573,20 @@ impl Preprocessor {
         &self,
         file_name: &str,
         span: Span,
-    ) -> Result<PathBuf, PreprocessError> {
+    ) -> Result<PathBuf, Diagnostic> {
         for dir in &self.include_dirs {
             let candidate = dir.join(file_name);
             if candidate.exists() {
                 return Ok(candidate);
             }
         }
-        Err(PreprocessError {
-            message: format!("cannot resolve angle include '<{file_name}>'"),
-            span,
-        })
+        Err(ErrorKind::UnknownSystemHeader {
+            file_name: file_name.to_string(),
+        }
+        .at(span))
     }
 
-    fn parse_macro_params(scanner: &mut InputScanner) -> Result<Vec<String>, PreprocessError> {
+    fn parse_macro_params(scanner: &mut InputScanner) -> Result<Vec<String>, Diagnostic> {
         scanner.expect(&TokenKind::LParen)?;
         let mut params = vec![];
 
@@ -701,10 +603,7 @@ impl Preprocessor {
                 scanner.advance();
                 if scanner.peek_kind() == &TokenKind::RParen {
                     let token = scanner.peek();
-                    return Err(PreprocessError {
-                        message: "trailing comma".to_string(),
-                        span: token.span,
-                    });
+                    return Err(ErrorKind::TrailingComma.at(token.span));
                 }
                 continue;
             }
@@ -714,7 +613,7 @@ impl Preprocessor {
         }
     }
 
-    fn parse_define(&mut self, scanner: &mut InputScanner) -> Result<(), PreprocessError> {
+    fn parse_define(&mut self, scanner: &mut InputScanner) -> Result<(), Diagnostic> {
         if !self.is_active() {
             scanner.skip_until_newline();
             return Ok(());
@@ -748,7 +647,7 @@ impl Preprocessor {
         &mut self,
         scanner: &mut InputScanner,
         inverted: bool,
-    ) -> Result<(), PreprocessError> {
+    ) -> Result<(), Diagnostic> {
         scanner.expect(&TokenKind::Hash)?;
         scanner.expect_ident()?; // "ifdef" or "ifndef"
         let (macro_name, _) = scanner.expect_ident()?;
@@ -765,22 +664,16 @@ impl Preprocessor {
         Ok(())
     }
 
-    fn parse_else(&mut self, scanner: &mut InputScanner) -> Result<(), PreprocessError> {
+    fn parse_else(&mut self, scanner: &mut InputScanner) -> Result<(), Diagnostic> {
         scanner.expect(&TokenKind::Hash)?;
         let else_token = scanner.expect(&TokenKind::KwElse)?; // "else"
         if self.conditionals.is_empty() {
-            return Err(PreprocessError {
-                message: "cannot use #else without opening conditional macro".to_string(),
-                span: else_token.span,
-            });
+            return Err(ErrorKind::ElseWithoutIf.at(else_token.span));
         }
         if let Some(frame) = self.conditionals.last()
             && frame.saw_else
         {
-            return Err(PreprocessError {
-                message: "cannot use duplicate #else".to_string(),
-                span: else_token.span,
-            });
+            return Err(ErrorKind::DuplicateElse.at(else_token.span));
         }
         if let Some(frame) = self.conditionals.last_mut() {
             frame.current_active = frame.parent_active && !frame.branch_taken;
@@ -791,21 +684,18 @@ impl Preprocessor {
         Ok(())
     }
 
-    fn parse_endif(&mut self, scanner: &mut InputScanner) -> Result<(), PreprocessError> {
+    fn parse_endif(&mut self, scanner: &mut InputScanner) -> Result<(), Diagnostic> {
         scanner.expect(&TokenKind::Hash)?;
         let (_, span) = scanner.expect_ident()?; // "endif"
         if self.conditionals.is_empty() {
-            return Err(PreprocessError {
-                message: "cannot use #endif without opening conditional macro".to_string(),
-                span,
-            });
+            return Err(ErrorKind::EndifWithoutIf.at(span));
         }
         self.conditionals.pop();
         scanner.skip_until_newline();
         Ok(())
     }
 
-    fn parse_include(&mut self, scanner: &mut InputScanner) -> Result<Vec<Token>, ProcessError> {
+    fn parse_include(&mut self, scanner: &mut InputScanner) -> Result<Vec<Token>, Diagnostic> {
         if !self.is_active() {
             scanner.skip_until_newline();
             return Ok(vec![]);
@@ -817,19 +707,30 @@ impl Preprocessor {
         scanner.skip_until_newline();
 
         let resolved_path = match include.kind {
-            IncludeKind::Quoted => {
-                scanner.resolve_quoted_include_path(&include.name, include.span)?
-            }
+            IncludeKind::Quoted => self
+                .source_map
+                .file(include.span.file_id)
+                .path
+                .parent()
+                .ok_or_else(|| ErrorKind::MissingIncludeContext.at(include.span))?
+                .join(&include.name),
             IncludeKind::Angle => self.resolve_angle_include_path(&include.name, include.span)?,
         };
-        let mut included_tokens = self.process_file(&resolved_path)?;
+        let source = fs::read_to_string(&resolved_path).map_err(|err| {
+            ErrorKind::IncludeReadFailure {
+                path: resolved_path.display().to_string(),
+                reason: err.to_string(),
+            }
+            .at(include.span)
+        })?;
+        let mut included_tokens = self.process_source(&resolved_path, &source)?;
         if included_tokens.last().expect("got no included tokens").kind == TokenKind::Eof {
             included_tokens.pop();
         }
         Ok(included_tokens)
     }
 
-    fn parse_if(&mut self, scanner: &mut InputScanner) -> Result<(), PreprocessError> {
+    fn parse_if(&mut self, scanner: &mut InputScanner) -> Result<(), Diagnostic> {
         scanner.expect(&TokenKind::Hash)?;
         let if_token = scanner.expect(&TokenKind::KwIf)?;
         let tokens = scanner.collect_until_newline();
@@ -845,25 +746,19 @@ impl Preprocessor {
         Ok(())
     }
 
-    fn parse_elif(&mut self, scanner: &mut InputScanner) -> Result<(), PreprocessError> {
+    fn parse_elif(&mut self, scanner: &mut InputScanner) -> Result<(), Diagnostic> {
         scanner.expect(&TokenKind::Hash)?;
         let (_, elif_span) = scanner.expect_ident()?; // "elif"
 
         if self.conditionals.is_empty() {
             scanner.skip_until_newline();
-            return Err(PreprocessError {
-                message: "cannot use #elif without opening conditional macro".to_string(),
-                span: elif_span,
-            });
+            return Err(ErrorKind::ElifWithoutIf.at(elif_span));
         }
         if let Some(frame) = self.conditionals.last()
             && frame.saw_else
         {
             scanner.skip_until_newline();
-            return Err(PreprocessError {
-                message: "cannot use #elif after #else".to_string(),
-                span: elif_span,
-            });
+            return Err(ErrorKind::ElifAfterElse.at(elif_span));
         }
         let tokens = scanner.collect_until_newline();
         let frame = self.conditionals.last().expect("checked non-empty");
@@ -887,16 +782,13 @@ impl Preprocessor {
         replacement: &[Token],
         args: &[Vec<Token>],
         call_span: Span,
-    ) -> Result<Vec<Token>, PreprocessError> {
+    ) -> Result<Vec<Token>, Diagnostic> {
         if params.len() != args.len() {
-            return Err(PreprocessError {
-                message: format!(
-                    "macro was defined with '{}' parameters, cannot be called with '{}' arguments",
-                    params.len(),
-                    args.len()
-                ),
-                span: call_span,
-            });
+            return Err(ErrorKind::MacroArgumentCount {
+                parameters: params.len(),
+                arguments: args.len(),
+            }
+            .at(call_span));
         }
         let map: HashMap<&String, &Vec<Token>> = params.iter().zip(args.iter()).collect();
 
@@ -918,7 +810,7 @@ impl Preprocessor {
         scanner: &mut TokenScanner,
         name: &str,
         name_token: Token,
-    ) -> Result<Vec<Token>, PreprocessError> {
+    ) -> Result<Vec<Token>, Diagnostic> {
         match self.macros.get(name).unwrap().clone() {
             MacroDef::ObjectLike(replacement) => Ok(replacement),
             MacroDef::FunctionLike {
@@ -941,7 +833,7 @@ impl Preprocessor {
         &mut self,
         tokens: Vec<Token>,
         active_macros: &mut HashSet<String>,
-    ) -> Result<Vec<Token>, PreprocessError> {
+    ) -> Result<Vec<Token>, Diagnostic> {
         let mut scanner = TokenScanner::new(tokens);
         let mut output = vec![];
 
@@ -968,7 +860,7 @@ impl Preprocessor {
         Ok(output)
     }
 
-    fn process_scanner(&mut self, scanner: &mut InputScanner) -> Result<Vec<Token>, ProcessError> {
+    fn process_scanner(&mut self, scanner: &mut InputScanner) -> Result<Vec<Token>, Diagnostic> {
         let mut output = vec![];
         let conditional_depth = self.conditionals.len();
         while scanner.peek_kind() != &TokenKind::Eof {
@@ -989,12 +881,9 @@ impl Preprocessor {
                             "elif" => self.parse_elif(scanner)?,
                             _ => {
                                 if self.is_active() {
-                                    return Err(ProcessError::Local(PreprocessError {
-                                        message: format!(
-                                            "unsupported preprocessor directive '{name}'"
-                                        ),
-                                        span: token.span,
-                                    }));
+                                    return Err(
+                                        ErrorKind::UnsupportedDirective { name }.at(token.span)
+                                    );
                                 }
                                 scanner.skip_until_newline();
                             }
@@ -1002,12 +891,10 @@ impl Preprocessor {
                         TokenKind::KwElse => self.parse_else(scanner)?,
                         TokenKind::KwIf => self.parse_if(scanner)?,
                         kind => {
-                            return Err(ProcessError::Local(PreprocessError {
-                                message: format!(
-                                    "expected preprocessor directive after '#', got '{kind:?}'"
-                                ),
-                                span: token.span,
-                            }));
+                            return Err(ErrorKind::ExpectedDirective {
+                                kind: format!("{kind:?}"),
+                            }
+                            .at(token.span));
                         }
                     }
                 }
@@ -1027,71 +914,51 @@ impl Preprocessor {
 
         let eof = scanner.expect(&TokenKind::Eof)?;
         if self.conditionals.len() != conditional_depth {
-            return Err(ProcessError::Local(PreprocessError {
-                message: "unterminated conditional directive".to_string(),
-                span: eof.span,
-            }));
+            return Err(ErrorKind::UnterminatedConditional.at(eof.span));
         }
         output.push(eof);
         Ok(output)
     }
 
-    fn process_file(&mut self, path: &Path) -> Result<Vec<Token>, PreprocessFileError> {
-        let source = fs::read_to_string(path).map_err(|err| PreprocessFileError::Io {
-            path: path.to_path_buf(),
-            message: err.to_string(),
-        })?;
-        let source = splice_escaped_newlines(&source);
-        let file_id = self.source_map.add_file(path, source.clone());
-        let tokens = lex(&source, file_id).map_err(|err| PreprocessFileError::Lex {
-            path: path.to_path_buf(),
-            source: source.clone(),
-            span: err.span,
-            message: err.message,
-        })?;
-        let mut scanner = InputScanner::new(tokens, Some(path));
-        match self.process_scanner(&mut scanner) {
-            Ok(tokens) => Ok(tokens),
-            Err(ProcessError::Local(err)) => Err(PreprocessFileError::Preprocess {
-                path: path.to_path_buf(),
-                source,
-                span: err.span,
-                message: err.message,
-            }),
-            Err(ProcessError::File(err)) => Err(err),
-        }
+    fn process_source(&mut self, path: &Path, source: &str) -> Result<Vec<Token>, Diagnostic> {
+        let file_id = self
+            .source_map
+            .add_file(path, splice_escaped_newlines(source));
+        let tokens = lex(&self.source_map.file(file_id).text, file_id)?;
+        self.process_scanner(&mut InputScanner::new(tokens))
     }
 }
 
-/// Expands the supported preprocessing directives from a token stream.
+/// Expands directives in tokens lexed from a file registered in `sources`.
+/// Included files are registered in the same map, even on failure.
 ///
 /// # Errors
 ///
-/// Returns a [`PreprocessError`] when a supported directive is malformed, such as
-/// a `#define` without an identifier macro name.
-pub fn preprocess(tokens: Vec<Token>) -> Result<Vec<Token>, PreprocessError> {
-    let mut preprocessor = Preprocessor::new();
-    let mut scanner = InputScanner::new(tokens, None);
-    match preprocessor.process_scanner(&mut scanner) {
-        Ok(tokens) => Ok(tokens),
-        Err(ProcessError::Local(err)) => Err(err),
-        Err(ProcessError::File(_)) => unreachable!(),
-    }
+/// Returns a [`Diagnostic`] for malformed directives or failed includes.
+///
+/// # Panics
+///
+/// The token stream must end with EOF and its file IDs must belong to `sources`.
+pub fn preprocess(tokens: Vec<Token>, sources: &mut SourceMap) -> Result<Vec<Token>, Diagnostic> {
+    Preprocessor::new(sources).process_scanner(&mut InputScanner::new(tokens))
 }
 
-/// Expands the supported preprocessing directives from a source file.
+/// Reads the root file and registers it and its includes in `sources`.
+/// The caller retains the map even if preprocessing fails.
 ///
 /// # Errors
 ///
-/// Returns a [`PreprocessFileError`] when the source file cannot be read, when
-/// lexing fails, or when preprocessing fails.
-pub fn preprocess_file(path: &Path) -> Result<PreprocessedFile, PreprocessFileError> {
-    let mut preprocessor = Preprocessor::new();
-    let tokens = preprocessor.process_file(path)?;
-    Ok(PreprocessedFile {
-        tokens,
-        source_map: preprocessor.source_map,
-    })
+/// Returns a [`PreprocessFileError`] for an unreadable root file or a
+/// source diagnostic from lexing or preprocessing.
+pub fn preprocess_file(
+    path: &Path,
+    sources: &mut SourceMap,
+) -> Result<Vec<Token>, PreprocessFileError> {
+    let source = fs::read_to_string(path).map_err(|source| PreprocessFileError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(Preprocessor::new(sources).process_source(path, &source)?)
 }
 
 #[must_use]

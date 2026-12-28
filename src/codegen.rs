@@ -1,5 +1,5 @@
 use crate::ast::{BinaryOp, MemberAccessKind, UnaryOp};
-use crate::source::Span;
+use crate::diagnostics::{Diagnostic, ErrorKind};
 use crate::typed_ast::{
     GlobalId, GlobalInitializer, Linkage, LocalId, ObjectId, TypedExpr, TypedExprKind,
     TypedExternalDecl, TypedFunction, TypedGlobalDecl, TypedInitializer, TypedProgram,
@@ -12,12 +12,6 @@ use std::fmt::{self, Write};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodegenTarget {
     Rv32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodegenError {
-    pub message: String,
-    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,12 +196,9 @@ impl<'a> Codegen<'a> {
         }
     }
 
-    fn reset_for_function(&mut self, function: &TypedFunction) -> Result<(), CodegenError> {
-        self.frame =
-            FrameLayout::for_function(function, self.types).ok_or_else(|| CodegenError {
-                message: "stack frame exceeds supported size".to_string(),
-                span: function.name_span,
-            })?;
+    fn reset_for_function(&mut self, function: &TypedFunction) -> Result<(), Diagnostic> {
+        self.frame = FrameLayout::for_function(function, self.types)
+            .ok_or_else(|| ErrorKind::StackFrameOverflow.at(function.name_span))?;
         self.return_label = Some(format!("{}_end", function.name));
         Ok(())
     }
@@ -1207,7 +1198,7 @@ impl<'a> Codegen<'a> {
         self.emit_line(format_args!("ret"));
     }
 
-    fn emit_function(&mut self, function: &TypedFunction) -> Result<(), CodegenError> {
+    fn emit_function(&mut self, function: &TypedFunction) -> Result<(), Diagnostic> {
         self.reset_for_function(function)?;
         self.emit_prologue(&function.name, function.linkage);
 
@@ -1255,7 +1246,7 @@ impl<'a> Codegen<'a> {
         }
     }
 
-    fn emit_program(&mut self, program: &TypedProgram) -> Result<String, CodegenError> {
+    fn emit_program(&mut self, program: &TypedProgram) -> Result<String, Diagnostic> {
         self.collect_globals(program);
         self.emit_globals(program);
 
@@ -1275,10 +1266,10 @@ impl<'a> Codegen<'a> {
 ///
 /// # Errors
 ///
-/// Returns a [`CodegenError`] if a function's stack frame size or a slot
+/// Returns a [`Diagnostic`] if a function's stack frame size or a slot
 /// offset cannot be represented as an `i32`. The error points to the
 /// function's name.
-pub fn generate(program: &TypedProgram, target: CodegenTarget) -> Result<String, CodegenError> {
+pub fn generate(program: &TypedProgram, target: CodegenTarget) -> Result<String, Diagnostic> {
     let mut codegen = Codegen::new(&program.types, target);
     codegen.emit_program(program)
 }

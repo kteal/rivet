@@ -12,9 +12,10 @@ RV32IM assembly, with C23 as the long-term target.
 ## Motivation
 
 I started rivet to learn compiler construction and deepen my understanding
-of C, Rust, and RISC-V. I write the compiler itself entirely by hand and
-use AI as a tutor to explore compiler theory and design tradeoffs. I also
-use AI to generate tests and help write documentation and development tools.
+of C, Rust, and RISC-V. I write the compiler by hand and use AI as a tutor
+to explore compiler theory and design tradeoffs. I also use AI for tests,
+documentation and development tools. The numbered diagnostics refactor
+was a one-time exception where I used AI to implement compiler changes.
 
 See the [architecture guide](docs/ARCHITECTURE.md) to follow a C program from
 source text to RV32IM assembly.
@@ -41,8 +42,10 @@ To compile your own program, replace the example path with your C source
 file. rivet writes assembly to stdout and diagnostics to stderr.
 
 ```text
-example.c:2:12: error: undeclared variable 'x'
+example.c:2:12: error[E0401]: undeclared identifier 'x'
 ```
+
+See [numbered diagnostics](docs/DIAGNOSTICS.md) to look up an error code.
 
 ## Run programs under QEMU
 

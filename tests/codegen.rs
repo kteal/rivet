@@ -10,11 +10,8 @@ use rivet::ast::{
     Program, Statement, UnaryOp,
 };
 use rivet::codegen::{CodegenTarget, generate};
-use rivet::lexer::lex;
 use rivet::parser::parse;
-use rivet::preprocess::preprocess;
 use rivet::sema::check;
-use rivet::source::DUMMY_FILE_ID;
 
 fn generate_checked(program: &Program) -> String {
     let typed_program = check(program).expect("semantic check should succeed");
@@ -22,8 +19,7 @@ fn generate_checked(program: &Program) -> String {
 }
 
 fn generate_source(source: &str) -> String {
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
+    let tokens = common::preprocess_source(source).expect("preprocessing should succeed");
     let program = parse(tokens).expect("parsing should succeed");
     generate_checked(&program)
 }
@@ -131,6 +127,15 @@ fn generates_multiple_functions() {
     assert!(asm.contains(".globl main\nmain:\n"));
     assert!(asm.contains("    j helper_end\nhelper_end:\n"));
     assert!(asm.contains("    j main_end\nmain_end:\n"));
+}
+
+// C23: 6.7.2/extern-object
+#[test]
+#[ignore = "file-scope extern declarations currently emit object definitions"]
+fn extern_object_declaration_leaves_storage_to_the_defining_file() {
+    let asm = generate_source("extern int counter; int main(void) { return counter; }");
+    assert!(asm.contains("la a0, counter"));
+    assert!(!asm.lines().any(|line| line.trim() == "counter:"), "{asm}");
 }
 
 // C23: 6.2.2/internal, 6.7.2/storage

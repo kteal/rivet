@@ -5,6 +5,7 @@ use crate::ast::{
     FunctionDef, InitDeclarator, Initializer, IntLiteralBase, IntLiteralSuffix, MemberAccessKind,
     ParamDecl, ParsedType, Program, Statement, StorageClass, UnaryOp,
 };
+use crate::diagnostics::{Diagnostic, ErrorKind};
 use crate::lexer::{Token, TokenKind};
 use crate::source::Span;
 
@@ -45,12 +46,6 @@ const LOGICAL_AND_OPS: &[(TokenKind, BinaryOp)] =
 const LOGICAL_OR_OPS: &[(TokenKind, BinaryOp)] = &[(TokenKind::PipePipe, BinaryOp::LogicalOr)];
 
 const COMMA_OPS: &[(TokenKind, BinaryOp)] = &[(TokenKind::Comma, BinaryOp::Comma)];
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-    pub message: String,
-    pub span: Span,
-}
 
 // Parser representation of one C declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,12 +130,12 @@ impl TypeSpec {
         value: T,
         category: &str,
         span: Span,
-    ) -> Result<(), ParseError> {
+    ) -> Result<(), Diagnostic> {
         if field.replace(value).is_some() {
-            Err(ParseError {
-                message: format!("multiple {category} specifiers"),
-                span,
-            })
+            Err(ErrorKind::RepeatedSpecifier {
+                category: category.to_string(),
+            }
+            .at(span))
         } else {
             Ok(())
         }
@@ -150,7 +145,7 @@ impl TypeSpec {
         &mut self,
         type_specifier: &TypeSpecifier,
         span: Span,
-    ) -> Result<(), ParseError> {
+    ) -> Result<(), Diagnostic> {
         match type_specifier {
             TypeSpecifier::Unsigned => Self::set_specifier(
                 &mut self.signedness,
@@ -231,20 +226,21 @@ impl Parser {
         token
     }
 
-    fn expect(&mut self, expected: &TokenKind) -> Result<Token, ParseError> {
+    fn expect(&mut self, expected: &TokenKind) -> Result<Token, Diagnostic> {
         let token = self.advance();
 
         if &token.kind == expected {
             Ok(token)
         } else {
-            Err(ParseError {
-                message: format!("expected {expected:?}, found {:?}", token.kind),
-                span: token.span,
-            })
+            Err(ErrorKind::ExpectedToken {
+                expected: format!("{expected:?}"),
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span))
         }
     }
 
-    fn expect_ident(&mut self) -> Result<(String, Span), ParseError> {
+    fn expect_ident(&mut self) -> Result<(String, Span), Diagnostic> {
         let token = self.advance();
 
         match token {
@@ -253,10 +249,10 @@ impl Parser {
                 span,
             } => Ok((name, span)),
 
-            token => Err(ParseError {
-                message: format!("expected identifier token, got '{:?}'", token.kind),
-                span: token.span,
-            }),
+            token => Err(ErrorKind::ExpectedIdentifier {
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span)),
         }
     }
 
@@ -297,12 +293,12 @@ impl Parser {
         )
     }
 
-    fn declare_typedef(&mut self, name: &str, span: Span) -> Result<(), ParseError> {
+    fn declare_typedef(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
         if self.current_scope().get(name).is_some() {
-            Err(ParseError {
-                message: format!("duplicate typedef with name '{name}'"),
-                span,
-            })
+            Err(ErrorKind::DuplicateTypedefName {
+                name: name.to_string(),
+            }
+            .at(span))
         } else {
             self.current_scope_mut()
                 .insert(name.to_string(), ParserOrdinarySymbol::Typedef);
@@ -310,12 +306,12 @@ impl Parser {
         }
     }
 
-    fn declare_object_name(&mut self, name: &str, span: Span) -> Result<(), ParseError> {
+    fn declare_object_name(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
         match self.current_scope().get(name) {
-            Some(ParserOrdinarySymbol::Typedef) => Err(ParseError {
-                message: format!("duplicate ordinary identifier '{name}'"),
-                span,
-            }),
+            Some(ParserOrdinarySymbol::Typedef) => Err(ErrorKind::DuplicateOrdinaryIdentifier {
+                name: name.to_string(),
+            }
+            .at(span)),
             Some(ParserOrdinarySymbol::ObjectName) => Ok(()),
             None => {
                 self.current_scope_mut()
@@ -327,10 +323,10 @@ impl Parser {
 
     fn parse_comma_separated_until_terminator<T>(
         &mut self,
-        parse_item: fn(&mut Self) -> Result<T, ParseError>,
+        parse_item: fn(&mut Self) -> Result<T, Diagnostic>,
         terminator: &TokenKind,
         allow_trailing_comma: bool,
-    ) -> Result<Vec<T>, ParseError> {
+    ) -> Result<Vec<T>, Diagnostic> {
         let mut items = vec![];
 
         while self.peek_kind() != terminator {
@@ -340,10 +336,7 @@ impl Parser {
                 self.expect(&TokenKind::Comma)?;
 
                 if self.peek_kind() == terminator && !allow_trailing_comma {
-                    return Err(ParseError {
-                        message: "trailing comma".to_string(),
-                        span: self.peek().span,
-                    });
+                    return Err(ErrorKind::TrailingComma.at(self.peek().span));
                 }
             }
         }
@@ -353,8 +346,8 @@ impl Parser {
 
     fn parse_in_scope<T>(
         &mut self,
-        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
-    ) -> Result<T, ParseError> {
+        parse: impl FnOnce(&mut Self) -> Result<T, Diagnostic>,
+    ) -> Result<T, Diagnostic> {
         self.enter_scope();
         let result = parse(self);
         self.exit_scope();
@@ -363,7 +356,7 @@ impl Parser {
 
     // Top level parsing
 
-    fn parse_program(&mut self) -> Result<Program, ParseError> {
+    fn parse_program(&mut self) -> Result<Program, Diagnostic> {
         let mut declarations = vec![];
 
         while self.peek_kind() != &TokenKind::Eof {
@@ -378,7 +371,7 @@ impl Parser {
         })
     }
 
-    fn parse_external_decl(&mut self) -> Result<ExternalDecl, ParseError> {
+    fn parse_external_decl(&mut self) -> Result<ExternalDecl, Diagnostic> {
         let (spec, spec_span) = self.parse_decl_spec()?;
         let decl_context = if spec.storage_class == Some(StorageClass::Typedef) {
             DeclarationContext::Typedef
@@ -411,7 +404,7 @@ impl Parser {
         spec_span: Span,
         decl_context: DeclarationContext,
         first: InitDeclarator,
-    ) -> Result<Declaration, ParseError> {
+    ) -> Result<Declaration, Diagnostic> {
         let mut declarators = vec![first];
 
         while self.peek_kind() == &TokenKind::Comma {
@@ -433,13 +426,10 @@ impl Parser {
         spec: &DeclSpec,
         spec_span: Span,
         declarator: Declarator,
-    ) -> Result<FunctionDef, ParseError> {
+    ) -> Result<FunctionDef, Diagnostic> {
         let base_ty = Self::lower_decl_spec(spec, spec_span)?;
         let Some(params) = declarator.function_params() else {
-            return Err(ParseError {
-                message: "expected function declarator before function body".to_string(),
-                span: self.peek().span,
-            });
+            return Err(ErrorKind::ExpectedFunctionDeclarator.at(self.peek().span));
         };
         self.expect(&TokenKind::LBrace)?;
         let body = self.parse_in_scope(|parser| {
@@ -462,7 +452,7 @@ impl Parser {
         })
     }
 
-    fn lower_declaration_group(declaration: Declaration) -> Result<DeclarationGroup, ParseError> {
+    fn lower_declaration_group(declaration: Declaration) -> Result<DeclarationGroup, Diagnostic> {
         let base_ty = Self::lower_decl_spec(&declaration.spec, declaration.spec_span)?;
         Ok(DeclarationGroup {
             base_ty,
@@ -504,24 +494,24 @@ impl Parser {
             )
     }
 
-    fn parse_specifier_type(&mut self) -> Result<ParsedType, ParseError> {
+    fn parse_specifier_type(&mut self) -> Result<ParsedType, Diagnostic> {
         let (spec, span) = self.parse_decl_spec()?;
         Self::lower_decl_spec(&spec, span)
     }
 
-    fn parse_type_name(&mut self) -> Result<ParsedType, ParseError> {
+    fn parse_type_name(&mut self) -> Result<ParsedType, Diagnostic> {
         let base = self.parse_specifier_type()?;
         self.parse_abstract_pointer_type(&base)
     }
 
-    fn parse_struct_field_decl(&mut self) -> Result<DeclarationGroup, ParseError> {
+    fn parse_struct_field_decl(&mut self) -> Result<DeclarationGroup, Diagnostic> {
         let (spec, spec_span) = self.parse_decl_spec()?;
         let declaration =
             self.parse_declaration_after_spec(spec, spec_span, DeclarationContext::StructField)?;
         Self::lower_declaration_group(declaration)
     }
 
-    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<DeclarationGroup>, ParseError> {
+    fn parse_struct_fields_after_lbrace(&mut self) -> Result<Vec<DeclarationGroup>, Diagnostic> {
         let mut fields = vec![];
 
         while self.peek_kind() != &TokenKind::RBrace {
@@ -530,15 +520,12 @@ impl Parser {
         let close = self.expect(&TokenKind::RBrace)?;
 
         if fields.iter().all(|g| g.declarators.is_empty()) {
-            return Err(ParseError {
-                message: "struct must have at least one field".to_string(),
-                span: close.span,
-            });
+            return Err(ErrorKind::EmptyStruct.at(close.span));
         }
         Ok(fields)
     }
 
-    fn parse_struct_specifier(&mut self) -> Result<TypeSpecifier, ParseError> {
+    fn parse_struct_specifier(&mut self) -> Result<TypeSpecifier, Diagnostic> {
         self.expect(&TokenKind::KwStruct)?;
         let token = self.peek();
         match &token.kind {
@@ -566,22 +553,16 @@ impl Parser {
                     fields: None,
                 }))
             }
-            _ => Err(ParseError {
-                message: "expected struct tag name or '{' after 'struct'".to_string(),
-                span: token.span,
-            }),
+            _ => Err(ErrorKind::ExpectedStructTag.at(token.span)),
         }
     }
 
-    fn parse_enumerators_after_lbrace(&mut self) -> Result<Vec<Enumerator>, ParseError> {
+    fn parse_enumerators_after_lbrace(&mut self) -> Result<Vec<Enumerator>, Diagnostic> {
         let mut enumerators = vec![];
 
         if self.peek_kind() == &TokenKind::RBrace {
             let token = self.peek();
-            return Err(ParseError {
-                message: "enum must have at least one enumerator".to_string(),
-                span: token.span,
-            });
+            return Err(ErrorKind::EmptyEnum.at(token.span));
         }
 
         loop {
@@ -615,7 +596,7 @@ impl Parser {
         Ok(enumerators)
     }
 
-    fn parse_enum_specifier(&mut self) -> Result<TypeSpecifier, ParseError> {
+    fn parse_enum_specifier(&mut self) -> Result<TypeSpecifier, Diagnostic> {
         self.expect(&TokenKind::KwEnum)?;
         let name = if matches!(self.peek_kind(), TokenKind::Ident(_)) {
             Some(self.expect_ident()?)
@@ -639,14 +620,11 @@ impl Parser {
         }
 
         let token = self.peek();
-        Err(ParseError {
-            message: "expected enum tag name or '{' after 'enum'".to_string(),
-            span: token.span,
-        })
+        Err(ErrorKind::ExpectedEnumTag.at(token.span))
     }
 
     #[allow(clippy::too_many_lines)]
-    fn parse_decl_spec(&mut self) -> Result<(DeclSpec, Span), ParseError> {
+    fn parse_decl_spec(&mut self) -> Result<(DeclSpec, Span), Diagnostic> {
         let start = self.peek().span;
         let mut spec = DeclSpec {
             storage_class: None,
@@ -665,11 +643,7 @@ impl Parser {
                     self.advance();
                     if spec.storage_class.is_some() {
                         let token = self.peek();
-                        return Err(ParseError {
-                            message: "multiple storage classes in declaration specifier"
-                                .to_string(),
-                            span: token.span,
-                        });
+                        return Err(ErrorKind::MultipleStorageClasses.at(token.span));
                     }
                     spec.storage_class = Some(StorageClass::Typedef);
                     saw_any = true;
@@ -678,11 +652,7 @@ impl Parser {
                     self.advance();
                     if spec.storage_class.is_some() {
                         let token = self.peek();
-                        return Err(ParseError {
-                            message: "multiple storage classes in declaration specifier"
-                                .to_string(),
-                            span: token.span,
-                        });
+                        return Err(ErrorKind::MultipleStorageClasses.at(token.span));
                     }
                     spec.storage_class = Some(StorageClass::Static);
                     saw_any = true;
@@ -691,11 +661,7 @@ impl Parser {
                     self.advance();
                     if spec.storage_class.is_some() {
                         let token = self.peek();
-                        return Err(ParseError {
-                            message: "multiple storage classes in declaration specifier"
-                                .to_string(),
-                            span: token.span,
-                        });
+                        return Err(ErrorKind::MultipleStorageClasses.at(token.span));
                     }
                     spec.storage_class = Some(StorageClass::Extern);
                     saw_any = true;
@@ -759,10 +725,7 @@ impl Parser {
                 }
                 TokenKind::KwStruct => {
                     if saw_type {
-                        return Err(ParseError {
-                            message: "cannot combine struct with other type specifiers".to_string(),
-                            span: self.peek().span,
-                        });
+                        return Err(ErrorKind::ConflictingStructSpecifiers.at(self.peek().span));
                     }
 
                     let struct_spec = self.parse_struct_specifier()?;
@@ -772,10 +735,7 @@ impl Parser {
                 }
                 TokenKind::KwEnum => {
                     if saw_type {
-                        return Err(ParseError {
-                            message: "cannot combine enum with other type specifiers".to_string(),
-                            span: self.peek().span,
-                        });
+                        return Err(ErrorKind::ConflictingEnumSpecifiers.at(self.peek().span));
                     }
 
                     let enum_spec = self.parse_enum_specifier()?;
@@ -799,16 +759,16 @@ impl Parser {
 
         if !saw_any || !saw_type {
             let token = self.peek();
-            return Err(ParseError {
-                message: format!("expected declaration specifier, found {:?}", token.kind),
-                span: token.span,
-            });
+            return Err(ErrorKind::ExpectedDeclarationSpecifier {
+                found: format!("{:?}", token.kind),
+            }
+            .at(token.span));
         }
 
         Ok((spec, start))
     }
 
-    fn lower_decl_spec(spec: &DeclSpec, span: Span) -> Result<ParsedType, ParseError> {
+    fn lower_decl_spec(spec: &DeclSpec, span: Span) -> Result<ParsedType, Diagnostic> {
         let mut typedef_name = None;
         let mut type_spec = TypeSpec::default();
         let mut struct_ty = None;
@@ -818,10 +778,7 @@ impl Parser {
             match type_specifier {
                 TypeSpecifier::TypedefName(name) => {
                     if typedef_name.is_some() {
-                        return Err(ParseError {
-                            message: "multiple typedef names in declaration specifier".to_string(),
-                            span: *span,
-                        });
+                        return Err(ErrorKind::MultipleTypedefNames.at(*span));
                     }
                     typedef_name = Some((name, *span));
                 }
@@ -835,19 +792,13 @@ impl Parser {
                 | TypeSpecifier::Void => type_spec.add_specifier(type_specifier, *span)?,
                 TypeSpecifier::Struct(ty) => {
                     if struct_ty.is_some() {
-                        return Err(ParseError {
-                            message: "multiple struct specifiers".to_string(),
-                            span: *span,
-                        });
+                        return Err(ErrorKind::MultipleStructSpecifiers.at(*span));
                     }
                     struct_ty = Some(ty.clone());
                 }
                 TypeSpecifier::Enum(ty) => {
                     if enum_ty.is_some() {
-                        return Err(ParseError {
-                            message: "multiple enum specifiers".to_string(),
-                            span: *span,
-                        });
+                        return Err(ErrorKind::MultipleEnumSpecifiers.at(*span));
                     }
                     enum_ty = Some(ty.clone());
                 }
@@ -857,28 +808,19 @@ impl Parser {
         let saw_builtin = type_spec != TypeSpec::default();
         if let Some(ty) = struct_ty {
             if saw_builtin || typedef_name.is_some() {
-                return Err(ParseError {
-                    message: "cannot combine struct with other type specifiers".to_string(),
-                    span,
-                });
+                return Err(ErrorKind::ConflictingStructSpecifiers.at(span));
             }
             return Ok(ty);
         }
         if let Some(ty) = enum_ty {
             if saw_builtin || typedef_name.is_some() {
-                return Err(ParseError {
-                    message: "cannot combine enum with other type specifiers".to_string(),
-                    span,
-                });
+                return Err(ErrorKind::ConflictingEnumSpecifiers.at(span));
             }
             return Ok(ty);
         }
         if let Some((name, name_span)) = typedef_name {
             if saw_builtin {
-                return Err(ParseError {
-                    message: "cannot combine typedef name with other type specifiers".to_string(),
-                    span: name_span,
-                });
+                return Err(ErrorKind::ConflictingTypedefSpecifiers.at(name_span));
             }
 
             return Ok(ParsedType::TypedefName {
@@ -890,13 +832,10 @@ impl Parser {
         Self::lower_type_spec(type_spec, span)
     }
 
-    fn lower_type_spec(spec: TypeSpec, span: Span) -> Result<ParsedType, ParseError> {
+    const fn lower_type_spec(spec: TypeSpec, span: Span) -> Result<ParsedType, Diagnostic> {
         match (spec.base_type, spec.signedness, spec.type_width) {
             // no type specified
-            (None, None, None) => Err(ParseError {
-                message: "type specifier required".to_string(),
-                span,
-            }),
+            (None, None, None) => Err(ErrorKind::MissingTypeSpecifier.at(span)),
 
             // int, signed, signed int
             (None | Some(BaseType::Int), None | Some(Signedness::Signed), None) => {
@@ -949,14 +888,11 @@ impl Parser {
             // bool
             (Some(BaseType::Bool), None, None) => Ok(ParsedType::Bool),
 
-            _ => Err(ParseError {
-                message: "unsupported or invalid type specifier combination".to_string(),
-                span,
-            }),
+            _ => Err(ErrorKind::InvalidTypeCombination.at(span)),
         }
     }
 
-    fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
+    fn parse_declaration(&mut self) -> Result<Declaration, Diagnostic> {
         let (spec, spec_span) = self.parse_decl_spec()?;
         let decl_context = if spec.storage_class == Some(StorageClass::Typedef) {
             DeclarationContext::Typedef
@@ -971,13 +907,10 @@ impl Parser {
         spec: DeclSpec,
         spec_span: Span,
         decl_context: DeclarationContext,
-    ) -> Result<Declaration, ParseError> {
+    ) -> Result<Declaration, Diagnostic> {
         if self.peek_kind() == &TokenKind::Semicolon {
             if !Self::allows_empty_declarators(&spec) {
-                return Err(ParseError {
-                    message: "expected declarator".to_string(),
-                    span: self.peek().span,
-                });
+                return Err(ErrorKind::ExpectedDeclarator.at(self.peek().span));
             }
 
             self.expect(&TokenKind::Semicolon)?;
@@ -996,7 +929,7 @@ impl Parser {
     fn parse_init_declarator(
         &mut self,
         decl_context: DeclarationContext,
-    ) -> Result<InitDeclarator, ParseError> {
+    ) -> Result<InitDeclarator, Diagnostic> {
         let declarator = self.parse_declarator(DeclaratorMode::Named)?;
         let (name, name_span) = declarator
             .name()
@@ -1011,16 +944,10 @@ impl Parser {
         let initializer = if self.peek_kind() == &TokenKind::Equal {
             let token = self.expect(&TokenKind::Equal)?;
             if decl_context == DeclarationContext::Typedef {
-                return Err(ParseError {
-                    message: "typedef declarator cannot have an initializer".to_string(),
-                    span: token.span,
-                });
+                return Err(ErrorKind::TypedefInitializer.at(token.span));
             }
             if decl_context == DeclarationContext::StructField {
-                return Err(ParseError {
-                    message: "struct field cannot have initializer".to_string(),
-                    span: token.span,
-                });
+                return Err(ErrorKind::FieldInitializer.at(token.span));
             }
             Some(self.parse_initializer()?)
         } else {
@@ -1033,7 +960,7 @@ impl Parser {
         })
     }
 
-    fn parse_initializer(&mut self) -> Result<Initializer, ParseError> {
+    fn parse_initializer(&mut self) -> Result<Initializer, Diagnostic> {
         if self.peek_kind() == &TokenKind::LBrace {
             self.expect(&TokenKind::LBrace)?;
             let elements = self.parse_comma_separated_until_terminator(
@@ -1049,7 +976,7 @@ impl Parser {
         }
     }
 
-    fn parse_declarator(&mut self, mode: DeclaratorMode) -> Result<Declarator, ParseError> {
+    fn parse_declarator(&mut self, mode: DeclaratorMode) -> Result<Declarator, Diagnostic> {
         if self.peek_kind() == &TokenKind::Star {
             self.advance();
             let inner = self.parse_declarator(mode)?;
@@ -1061,7 +988,7 @@ impl Parser {
         self.parse_direct_declarator(mode)
     }
 
-    fn parse_direct_declarator(&mut self, mode: DeclaratorMode) -> Result<Declarator, ParseError> {
+    fn parse_direct_declarator(&mut self, mode: DeclaratorMode) -> Result<Declarator, Diagnostic> {
         let mut declarator = match self.peek_kind() {
             TokenKind::Ident(_) => {
                 let (name, name_span) = self.expect_ident()?;
@@ -1085,10 +1012,7 @@ impl Parser {
                 }
             }
             _ => {
-                return Err(ParseError {
-                    message: "expected declarator".to_string(),
-                    span: self.peek().span,
-                });
+                return Err(ErrorKind::ExpectedDeclarator.at(self.peek().span));
             }
         };
 
@@ -1144,7 +1068,7 @@ impl Parser {
         Ok(declarator)
     }
 
-    fn parse_param_decl(&mut self) -> Result<ParamDecl, ParseError> {
+    fn parse_param_decl(&mut self) -> Result<ParamDecl, Diagnostic> {
         let (spec, spec_span) = self.parse_decl_spec()?;
         let base_ty = Self::lower_decl_spec(&spec, spec_span)?;
         let declarator = self.parse_declarator(DeclaratorMode::AllowAbstract)?;
@@ -1155,7 +1079,7 @@ impl Parser {
         })
     }
 
-    fn parse_abstract_pointer_type(&mut self, base: &ParsedType) -> Result<ParsedType, ParseError> {
+    fn parse_abstract_pointer_type(&mut self, base: &ParsedType) -> Result<ParsedType, Diagnostic> {
         let mut ty = base.clone();
 
         while self.peek_kind() == &TokenKind::Star {
@@ -1180,9 +1104,9 @@ impl Parser {
 
     fn parse_left_assoc(
         &mut self,
-        parse_operand: fn(&mut Self) -> Result<Expr, ParseError>,
+        parse_operand: fn(&mut Self) -> Result<Expr, Diagnostic>,
         ops: &[(TokenKind, BinaryOp)],
-    ) -> Result<Expr, ParseError> {
+    ) -> Result<Expr, Diagnostic> {
         let mut left = parse_operand(self)?;
 
         while let Some((op, op_span)) = self.parse_binary_op_from(ops) {
@@ -1198,7 +1122,7 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+    fn parse_primary(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.advance();
 
         match token.kind {
@@ -1250,14 +1174,14 @@ impl Parser {
                 value,
                 span: token.span,
             }),
-            found => Err(ParseError {
-                message: format!("expected expression, found {found:?}"),
-                span: token.span,
-            }),
+            found => Err(ErrorKind::ExpectedExpression {
+                found: format!("{found:?}"),
+            }
+            .at(token.span)),
         }
     }
 
-    fn parse_postfix(&mut self) -> Result<Expr, ParseError> {
+    fn parse_postfix(&mut self) -> Result<Expr, Diagnostic> {
         let mut expr = self.parse_primary()?;
 
         loop {
@@ -1356,7 +1280,7 @@ impl Parser {
         }
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, ParseError> {
+    fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
         if self.peek_kind() == &TokenKind::KwSizeof {
             self.expect(&TokenKind::KwSizeof)?;
             if self.peek_kind() == &TokenKind::LParen && self.is_decl_start(self.peek_nth_kind(1)) {
@@ -1412,47 +1336,47 @@ impl Parser {
         self.parse_postfix()
     }
 
-    fn parse_multiplicative(&mut self) -> Result<Expr, ParseError> {
+    fn parse_multiplicative(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_unary, MULTIPLICATIVE_OPS)
     }
 
-    fn parse_additive(&mut self) -> Result<Expr, ParseError> {
+    fn parse_additive(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_multiplicative, ADDITIVE_OPS)
     }
 
-    fn parse_shift(&mut self) -> Result<Expr, ParseError> {
+    fn parse_shift(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_additive, SHIFT_OPS)
     }
 
-    fn parse_relational(&mut self) -> Result<Expr, ParseError> {
+    fn parse_relational(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_shift, RELATIONAL_OPS)
     }
 
-    fn parse_equality(&mut self) -> Result<Expr, ParseError> {
+    fn parse_equality(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_relational, EQUALITY_OPS)
     }
 
-    fn parse_bitwise_and(&mut self) -> Result<Expr, ParseError> {
+    fn parse_bitwise_and(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_equality, BITWISE_AND_OPS)
     }
 
-    fn parse_bitwise_xor(&mut self) -> Result<Expr, ParseError> {
+    fn parse_bitwise_xor(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_bitwise_and, BITWISE_XOR_OPS)
     }
 
-    fn parse_bitwise_or(&mut self) -> Result<Expr, ParseError> {
+    fn parse_bitwise_or(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_bitwise_xor, BITWISE_OR_OPS)
     }
 
-    fn parse_logical_and(&mut self) -> Result<Expr, ParseError> {
+    fn parse_logical_and(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_bitwise_or, LOGICAL_AND_OPS)
     }
 
-    fn parse_logical_or(&mut self) -> Result<Expr, ParseError> {
+    fn parse_logical_or(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_logical_and, LOGICAL_OR_OPS)
     }
 
-    fn parse_conditional(&mut self) -> Result<Expr, ParseError> {
+    fn parse_conditional(&mut self) -> Result<Expr, Diagnostic> {
         let condition = self.parse_logical_or()?;
 
         if self.peek_kind() != &TokenKind::Question {
@@ -1492,7 +1416,7 @@ impl Parser {
         Some((op, token.span))
     }
 
-    fn parse_assignment(&mut self) -> Result<Expr, ParseError> {
+    fn parse_assignment(&mut self) -> Result<Expr, Diagnostic> {
         let left = self.parse_conditional()?;
 
         if let Some((compound_op, op_span)) = self.parse_assignment_op() {
@@ -1516,13 +1440,13 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, ParseError> {
+    fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_left_assoc(Self::parse_assignment, COMMA_OPS)
     }
 
     // Statement parsing
 
-    fn parse_decl_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_decl_statement(&mut self) -> Result<Statement, Diagnostic> {
         let declaration = self.parse_declaration()?;
 
         match declaration.spec.storage_class {
@@ -1530,10 +1454,7 @@ impl Parser {
                 let group = Self::lower_declaration_group(declaration)?;
                 Ok(Statement::Typedef(group))
             }
-            Some(_) => Err(ParseError {
-                message: "storage class is not supported in local declarations".to_string(),
-                span: declaration.spec_span,
-            }),
+            Some(_) => Err(ErrorKind::UnsupportedLocalStorageClass.at(declaration.spec_span)),
             None => {
                 let group = Self::lower_declaration_group(declaration)?;
                 Ok(Statement::Decl(group))
@@ -1541,7 +1462,7 @@ impl Parser {
         }
     }
 
-    fn parse_through_rbrace(&mut self, vec: &mut Vec<Statement>) -> Result<(), ParseError> {
+    fn parse_through_rbrace(&mut self, vec: &mut Vec<Statement>) -> Result<(), Diagnostic> {
         while self.peek_kind() != &TokenKind::RBrace {
             vec.push(self.parse_statement()?);
         }
@@ -1549,7 +1470,7 @@ impl Parser {
         Ok(())
     }
 
-    fn parse_if_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_if_statement(&mut self) -> Result<Statement, Diagnostic> {
         self.expect(&TokenKind::KwIf)?;
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expr()?;
@@ -1569,7 +1490,7 @@ impl Parser {
         })
     }
 
-    fn parse_while_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_while_statement(&mut self) -> Result<Statement, Diagnostic> {
         self.expect(&TokenKind::KwWhile)?;
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expr()?;
@@ -1582,7 +1503,7 @@ impl Parser {
         })
     }
 
-    fn parse_do_while_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_do_while_statement(&mut self) -> Result<Statement, Diagnostic> {
         self.expect(&TokenKind::KwDo)?;
         let body = self.parse_statement()?;
         self.expect(&TokenKind::KwWhile)?;
@@ -1597,13 +1518,13 @@ impl Parser {
         })
     }
 
-    fn parse_expr_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_expr_statement(&mut self) -> Result<Statement, Diagnostic> {
         let expr = self.parse_expr()?;
         self.expect(&TokenKind::Semicolon)?;
         Ok(Statement::ExprStatement(expr))
     }
 
-    fn parse_for_statement_init(&mut self) -> Result<Statement, ParseError> {
+    fn parse_for_statement_init(&mut self) -> Result<Statement, Diagnostic> {
         match self.peek_kind() {
             // Variable declaration
             token_kind if self.is_decl_start(token_kind) => self.parse_decl_statement(),
@@ -1611,7 +1532,7 @@ impl Parser {
         }
     }
 
-    fn parse_for_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_for_statement(&mut self) -> Result<Statement, Diagnostic> {
         self.expect(&TokenKind::KwFor)?;
         self.parse_in_scope(|parser| {
             parser.expect(&TokenKind::LParen)?;
@@ -1647,7 +1568,7 @@ impl Parser {
         })
     }
 
-    fn parse_switch_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_switch_statement(&mut self) -> Result<Statement, Diagnostic> {
         let switch_token = self.expect(&TokenKind::KwSwitch)?;
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expr()?;
@@ -1660,7 +1581,7 @@ impl Parser {
         })
     }
 
-    fn parse_case_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_case_statement(&mut self) -> Result<Statement, Diagnostic> {
         let case_token = self.expect(&TokenKind::KwCase)?;
         let value = self.parse_conditional()?;
         self.expect(&TokenKind::Colon)?;
@@ -1672,7 +1593,7 @@ impl Parser {
         })
     }
 
-    fn parse_default_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_default_statement(&mut self) -> Result<Statement, Diagnostic> {
         let default_token = self.expect(&TokenKind::KwDefault)?;
         self.expect(&TokenKind::Colon)?;
         let body = self.parse_statement()?;
@@ -1682,7 +1603,7 @@ impl Parser {
         })
     }
 
-    fn parse_statement(&mut self) -> Result<Statement, ParseError> {
+    fn parse_statement(&mut self) -> Result<Statement, Diagnostic> {
         match self.peek_kind() {
             // Control flow
             TokenKind::KwReturn => {
@@ -1742,8 +1663,8 @@ impl Parser {
 ///
 /// # Errors
 ///
-/// Returns a [`ParseError`] when the tokens do not match the supported C grammar.
-pub fn parse(tokens: Vec<Token>) -> Result<Program, ParseError> {
+/// Returns a [`Diagnostic`] when the tokens do not match the supported C grammar.
+pub fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
     let mut parser = Parser::new(tokens);
     parser.parse_program()
 }

@@ -9,9 +9,8 @@ use rivet::ast::{
     IntLiteralSuffix, MemberAccessKind, ParsedType, Program, Statement, UnaryOp,
 };
 use rivet::const_eval::ConstEvalErrorKind;
-use rivet::lexer::lex;
+use rivet::diagnostics::{Callee, Diagnostic, ErrorCode, ErrorKind};
 use rivet::parser::parse;
-use rivet::preprocess::preprocess;
 use rivet::sema::check;
 use rivet::source::DUMMY_FILE_ID;
 use rivet::typed_ast::{
@@ -31,15 +30,13 @@ fn main_program(body: Vec<Statement>) -> Program {
 }
 
 fn check_source(source: &str) -> rivet::typed_ast::TypedProgram {
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
+    let tokens = common::preprocess_source(source).expect("preprocessing should succeed");
     let program = parse(tokens).expect("parsing should succeed");
     check(&program).expect("semantic check should succeed")
 }
 
-fn check_source_err(source: &str) -> rivet::sema::SemanticError {
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
+fn check_source_err(source: &str) -> Diagnostic {
+    let tokens = common::preprocess_source(source).expect("preprocessing should succeed");
     let program = parse(tokens).expect("parsing should succeed");
     check(&program).expect_err("semantic check should fail")
 }
@@ -198,7 +195,12 @@ fn rejects_duplicate_function_names() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate function definition 'main'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DuplicateFunctionDefinition {
+            name: "main".into()
+        }
+    );
 }
 
 #[test]
@@ -215,7 +217,7 @@ fn rejects_program_without_main_function() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "no 'main' function found");
+    assert_eq!(err.code(), ErrorCode::MissingMain);
 }
 
 #[test]
@@ -429,7 +431,10 @@ fn rejects_duplicate_global_declarations() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate global definition 'g'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DuplicateGlobalDefinition { name: "g".into() }
+    );
 }
 
 #[test]
@@ -446,8 +451,10 @@ fn rejects_function_conflicting_with_global_declaration() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "function 'helper' conflicts with existing global variable declaration"
+        err.kind,
+        ErrorKind::FunctionConflictsWithObject {
+            name: "helper".into()
+        }
     );
 }
 
@@ -465,8 +472,10 @@ fn rejects_global_conflicting_with_function_declaration() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "global variable 'helper' conflicts with existing function declaration"
+        err.kind,
+        ErrorKind::ObjectConflictsWithFunction {
+            name: "helper".into()
+        }
     );
 }
 
@@ -651,8 +660,11 @@ fn rejects_function_definition_with_conflicting_prototype_return_type() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "function declaration and definition must have same return type, got 'int' and 'char'"
+        err.kind,
+        ErrorKind::ConflictingReturnTypes {
+            previous: "int".into(),
+            current: "char".into()
+        }
     );
 }
 
@@ -679,8 +691,10 @@ fn rejects_external_function_declaration_followed_by_static_definition() {
     );
 
     assert_eq!(
-        err.message,
-        "function 'helper' declared with conflicting linkage"
+        err.kind,
+        ErrorKind::ConflictingLinkage {
+            name: "helper".into()
+        }
     );
 }
 
@@ -715,8 +729,11 @@ fn rejects_function_definition_with_conflicting_prototype_parameter_type() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "function declaration and definition must have same parameter types, got 'int' and 'char'"
+        err.kind,
+        ErrorKind::ConflictingParameterTypes {
+            previous: "int".into(),
+            current: "char".into()
+        }
     );
 }
 
@@ -769,8 +786,11 @@ fn rejects_function_definition_with_conflicting_pointer_prototype_parameter_type
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "function declaration and definition must have same parameter types, got 'int *' and 'char *'"
+        err.kind,
+        ErrorKind::ConflictingParameterTypes {
+            previous: "int *".into(),
+            current: "char *".into()
+        }
     );
 }
 
@@ -780,7 +800,12 @@ fn rejects_call_to_undeclared_function() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'helper'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier {
+            name: "helper".into()
+        }
+    );
 }
 
 #[test]
@@ -845,7 +870,10 @@ fn rejects_expression_statement_with_undeclared_variable() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 // C23: 6.9.2/parameters
@@ -891,7 +919,7 @@ fn duplicate_parameter_errors_point_at_duplicate_parameter() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate local variable 'x'");
+    assert_eq!(err.kind, ErrorKind::DuplicateLocal { name: "x".into() });
     assert_eq!(err.span, duplicate_span);
 }
 
@@ -921,7 +949,7 @@ fn rejects_local_redeclaring_parameter_in_function_scope() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate local variable 'x'");
+    assert_eq!(err.kind, ErrorKind::DuplicateLocal { name: "x".into() });
 }
 
 // C23: 6.2.1/blocks
@@ -1024,8 +1052,12 @@ fn rejects_call_with_too_few_arguments() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "call to function 'add' has 1 arguments, declaration has 2"
+        err.kind,
+        ErrorKind::ArgumentCount {
+            callee: Callee::Named("add".into()),
+            actual: 1,
+            expected: 2
+        }
     );
 }
 
@@ -1066,8 +1098,12 @@ fn rejects_call_with_too_many_arguments_for_signature() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "call to function 'id' has 2 arguments, declaration has 1"
+        err.kind,
+        ErrorKind::ArgumentCount {
+            callee: Callee::Named("id".into()),
+            actual: 2,
+            expected: 1
+        }
     );
 }
 
@@ -1100,8 +1136,11 @@ fn too_many_parameter_errors_point_at_function_name() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "too many parameters in function main, got 9, max 8"
+        err.kind,
+        ErrorKind::TooManyParameters {
+            name: "main".into(),
+            count: 9
+        }
     );
     assert_eq!(err.span, name_span);
 }
@@ -1185,8 +1224,11 @@ fn rejects_call_with_more_than_eight_arguments() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "too many arguments in call to function 'helper', got 9, max 8"
+        err.kind,
+        ErrorKind::TooManyArguments {
+            callee: Callee::Named("helper".into()),
+            count: 9
+        }
     );
 }
 
@@ -1864,7 +1906,7 @@ fn local_typedef_checks_each_name_against_the_current_scope() {
         }),
     ]);
     let err = check(&program).expect_err("second typedef conflicts with a local object");
-    assert_eq!(err.message, "duplicate typedef 'Ptr'");
+    assert_eq!(err.kind, ErrorKind::DuplicateTypedef { name: "Ptr".into() });
     assert_eq!(err.span, conflict);
 }
 
@@ -1929,7 +1971,7 @@ fn rejects_array_of_functions_via_typedef() {
     let source = "typedef int F(int); F arr[2]; int main(void) { return 0; }";
     let err = check_source_err(source);
     let start = source.find("arr").unwrap();
-    assert_eq!(err.message, "array element cannot have function type");
+    assert_eq!(err.code(), ErrorCode::FunctionArrayElement);
     assert_eq!(err.span, span_from(start, start + 3));
 }
 
@@ -1939,7 +1981,7 @@ fn rejects_incomplete_array_of_functions_in_typedef_group() {
     let source = "typedef int F(int); typedef F Bad[]; int main(void) { return 0; }";
     let err = check_source_err(source);
     let start = source.find("Bad").unwrap();
-    assert_eq!(err.message, "array element cannot have function type");
+    assert_eq!(err.code(), ErrorCode::FunctionArrayElement);
     assert_eq!(err.span, span_from(start, start + 3));
 }
 
@@ -1958,7 +2000,7 @@ fn rejects_functions_returning_arrays() {
     ] {
         let err = check_source_err(source);
         let start = source.find("Bad").unwrap();
-        assert_eq!(err.message, "function cannot return an array");
+        assert_eq!(err.code(), ErrorCode::ArrayReturnType);
         assert_eq!(err.span, span_from(start, start + 3));
     }
 }
@@ -1973,7 +2015,7 @@ fn rejects_functions_returning_functions() {
     ] {
         let err = check_source_err(source);
         let start = source.find("Bad").unwrap();
-        assert_eq!(err.message, "function cannot return a function");
+        assert_eq!(err.code(), ErrorCode::FunctionReturnType);
         assert_eq!(err.span, span_from(start, start + 3));
     }
 }
@@ -2195,32 +2237,24 @@ fn accepts_call_through_explicitly_dereferenced_function_pointer() {
 
 #[test]
 fn rejects_function_pointer_initialized_from_incompatible_function_designator() {
-    let tokens = lex(
+    let err = check_source_err(
         "int id(char x) { return x; } int main() { int (*fp)(int) = id; return 0; }",
-        DUMMY_FILE_ID,
-    )
-    .expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-
-    let err = check(&program).expect_err("semantic check should fail");
+    );
 
     assert_eq!(
-        err.message,
-        "cannot assign value of type 'int(char) *' to variable of type 'int(int) *'"
+        err.kind,
+        ErrorKind::InvalidAssignment {
+            source: "int(char) *".into(),
+            target: "int(int) *".into()
+        }
     );
 }
 
 #[test]
 fn rejects_call_through_non_callable_expression() {
-    let tokens = lex("int main() { int x = 1; return x(3); }", DUMMY_FILE_ID)
-        .expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
+    let err = check_source_err("int main() { int x = 1; return x(3); }");
 
-    let err = check(&program).expect_err("semantic check should fail");
-
-    assert_eq!(err.message, "type 'int' is not callable");
+    assert_eq!(err.kind, ErrorKind::NotCallable { ty: "int".into() });
 }
 
 #[test]
@@ -2241,10 +2275,7 @@ fn rejects_raw_function_type_local_declaration() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(
-        err.message,
-        "function declarations are not supported inside blocks"
-    );
+    assert_eq!(err.code(), ErrorCode::UnsupportedBlockFunction);
 }
 
 // C23: 6.5.4.2/address
@@ -2263,7 +2294,7 @@ fn rejects_address_of_non_lvalue() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot assign to non-lvalue expression");
+    assert_eq!(err.code(), ErrorCode::AssignmentToNonLvalue);
 }
 
 // C23: 6.5.4.2/indirection
@@ -2578,8 +2609,8 @@ fn rejects_return_value_from_void_function() {
     let err = check_source_err("void f() { return 1; } int main() { return 0; }");
 
     assert_eq!(
-        err.message,
-        "function returning 'void' cannot have a return value"
+        err.kind,
+        ErrorKind::UnexpectedReturnValue { ty: "void".into() }
     );
 }
 
@@ -2588,22 +2619,16 @@ fn rejects_return_value_from_void_function() {
 fn rejects_bare_return_from_non_void_function() {
     let err = check_source_err("int main() { return; }");
 
-    assert_eq!(
-        err.message,
-        "function returning 'int' requires a return value"
-    );
+    assert_eq!(err.kind, ErrorKind::MissingReturnValue { ty: "int".into() });
 }
 
 // C23: 6.2.5/void
 #[test]
 fn rejects_plain_void_local_object() {
     let source = "int main() { void x; return 0; }";
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-    let err = check(&program).expect_err("semantic check should fail");
+    let err = check_source_err(source);
 
-    assert_eq!(err.message, "'void' type is not an object type");
+    assert_eq!(err.kind, ErrorKind::NotObjectType { ty: "void".into() });
 }
 
 // C23: 6.5.4.2/indirection
@@ -2622,7 +2647,10 @@ fn rejects_dereference_of_non_pointer_expression() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot dereference non-pointer type 'int'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DereferenceNonPointer { ty: "int".into() }
+    );
 }
 
 #[test]
@@ -2661,7 +2689,10 @@ fn rejects_assignment_through_non_pointer_dereference() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(err.span, op_span);
-    assert_eq!(err.message, "cannot dereference non-pointer type 'int'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DereferenceNonPointer { ty: "int".into() }
+    );
 }
 
 // C23: 6.5.7/addition
@@ -2695,7 +2726,7 @@ fn rejects_pointer_plus_pointer() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
+        err.kind.to_string(),
         "invalid operands to binary operator '+'\n\
                      left operand has type 'char *'\n\
                      right operand has type 'char *'"
@@ -2708,7 +2739,7 @@ fn pointer_times_integer_error_uses_binary_operator_display() {
     let err = check_source_err("int main() { char *p = \"abc\"; return p * 2; }");
 
     assert_eq!(
-        err.message,
+        err.kind.to_string(),
         "cannot perform binary operation '*' on types 'char *' and 'int'"
     );
 }
@@ -2718,7 +2749,7 @@ fn pointer_unary_minus_error_uses_unary_operator_display() {
     let err = check_source_err("int main() { char *p = \"abc\"; return -p; }");
 
     assert_eq!(
-        err.message,
+        err.kind.to_string(),
         "cannot perform unary operation '-' on non-integer type 'char *'"
     );
 }
@@ -2728,7 +2759,7 @@ fn pointer_bitwise_not_error_uses_unary_operator_display() {
     let err = check_source_err("int main() { char *p = \"abc\"; return ~p; }");
 
     assert_eq!(
-        err.message,
+        err.kind.to_string(),
         "cannot perform unary operation '~' on non-integer type 'char *'"
     );
 }
@@ -2765,8 +2796,11 @@ fn rejects_assignment_between_different_pointer_types() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "cannot assign value of type 'int *' to variable of type 'char *'"
+        err.kind,
+        ErrorKind::InvalidAssignment {
+            source: "int *".into(),
+            target: "char *".into()
+        }
     );
 }
 
@@ -2913,7 +2947,10 @@ fn rejects_assignment_expression_to_undeclared_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared variable 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 // C23: 6.5.17.1p2/modifiable
@@ -2949,7 +2986,7 @@ fn rejects_assignment_to_non_lvalue_expression() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(err.span, op_span);
-    assert_eq!(err.message, "cannot assign to non-lvalue expression");
+    assert_eq!(err.code(), ErrorCode::AssignmentToNonLvalue);
 }
 
 // C23: 6.5.17.1p2/modifiable
@@ -2986,7 +3023,7 @@ fn rejects_compound_assignment_to_non_lvalue_expression() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(err.span, op_span);
-    assert_eq!(err.message, "cannot assign to non-lvalue expression");
+    assert_eq!(err.code(), ErrorCode::AssignmentToNonLvalue);
 }
 
 #[test]
@@ -3062,7 +3099,7 @@ fn rejects_increment_of_non_lvalue_expression() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(err.span, op_span);
-    assert_eq!(err.message, "cannot assign to non-lvalue expression");
+    assert_eq!(err.code(), ErrorCode::AssignmentToNonLvalue);
 }
 
 #[test]
@@ -3100,10 +3137,7 @@ fn rejects_block_scope_function_declaration() {
     let source = "int main(void) { int f(int); return 0; }";
     let err = check_source_err(source);
     let start = source.find("f(").unwrap();
-    assert_eq!(
-        err.message,
-        "function declarations are not supported inside blocks"
-    );
+    assert_eq!(err.code(), ErrorCode::UnsupportedBlockFunction);
     assert_eq!(err.span, span_from(start, start + 1));
 }
 
@@ -3453,41 +3487,40 @@ fn empty_string_literal_infers_one_byte_char_array() {
 #[test]
 fn rejects_incomplete_array_without_initializer() {
     let err = check_source_err("int main(void) { char buf[]; return 0; }");
-    assert!(err.message.contains("array size"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::MissingArrayBound);
 }
 
 #[test]
 fn rejects_incomplete_array_with_empty_initializer_list() {
     let err = check_source_err("int main(void) { int nums[] = {}; return 0; }");
-    assert!(err.message.contains("array size"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::MissingArrayBound);
 }
 
 #[test]
 fn rejects_string_literal_initializer_that_does_not_fit_char_array() {
     let source = "int main() { char buf[3] = \"abc\"; return 0; }";
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-    let err = check(&program).expect_err("semantic check should fail");
+    let err = check_source_err(source);
 
-    assert!(
-        err.message
-            .contains("string literal initializer has 4 bytes including NUL, but array")
+    assert_eq!(
+        err.kind,
+        ErrorKind::StringInitializerTooLong {
+            initialized_len: 4,
+            array_len: 3
+        }
     );
-    assert!(err.message.contains("has length 3"));
 }
 
 #[test]
 fn rejects_string_literal_initializer_for_incompatible_pointer_type() {
     let source = "int main() { int *p = \"abc\"; return 0; }";
-    let tokens = lex(source, DUMMY_FILE_ID).expect("lexing should succeed");
-    let tokens = preprocess(tokens).expect("preprocessing should succeed");
-    let program = parse(tokens).expect("parsing should succeed");
-    let err = check(&program).expect_err("semantic check should fail");
+    let err = check_source_err(source);
 
     assert_eq!(
-        err.message,
-        "cannot assign value of type 'char *' to variable of type 'int *'"
+        err.kind,
+        ErrorKind::InvalidAssignment {
+            source: "char *".into(),
+            target: "int *".into()
+        }
     );
 }
 
@@ -3664,8 +3697,11 @@ fn rejects_array_initializer_list_with_larger_length() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "array initializer list must have <= '3' elements, has '4' elements"
+        err.kind,
+        ErrorKind::ExcessArrayInitializers {
+            array_len: 3,
+            count: 4
+        }
     );
 }
 
@@ -3695,7 +3731,7 @@ fn rejects_array_initializer_expression() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "array must be initialized with list");
+    assert_eq!(err.code(), ErrorCode::ExpectedArrayInitializerList);
 }
 
 #[test]
@@ -3721,7 +3757,10 @@ fn rejects_scalar_initializer_list() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot initialize scalar type 'int' with list");
+    assert_eq!(
+        err.kind,
+        ErrorKind::ScalarInitializerList { ty: "int".into() }
+    );
 }
 
 // C23: 6.7.1/duplicates
@@ -3756,7 +3795,7 @@ fn rejects_duplicate_local_declaration() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate local variable 'x'");
+    assert_eq!(err.kind, ErrorKind::DuplicateLocal { name: "x".into() });
 }
 
 // C23: 6.5.2/identifiers
@@ -3786,7 +3825,10 @@ fn rejects_assignment_to_undeclared_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared variable 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -3798,7 +3840,10 @@ fn rejects_returning_undeclared_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -3830,7 +3875,10 @@ fn rejects_initializer_using_later_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -3893,14 +3941,20 @@ fn rejects_mixed_declaration_initializer_using_later_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'z'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "z".into() }
+    );
 }
 
 // C23: 6.2.1/visibility
 #[test]
 fn rejects_multiple_local_declarator_initializer_using_later_name() {
     let err = check_source_err("int main(void) { int a = b, b = 1; return a; }");
-    assert_eq!(err.message, "undeclared identifier 'b'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "b".into() }
+    );
 }
 
 #[test]
@@ -3932,7 +3986,10 @@ fn rejects_undeclared_local_inside_nested_expression() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'y'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "y".into() }
+    );
 }
 
 #[test]
@@ -4284,7 +4341,10 @@ fn rejects_use_of_local_after_block_scope_ends() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -4357,7 +4417,7 @@ fn rejects_duplicate_local_in_same_block() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "duplicate local variable 'x'");
+    assert_eq!(err.kind, ErrorKind::DuplicateLocal { name: "x".into() });
 }
 
 // C23: 6.8.5.1/nesting
@@ -4529,7 +4589,7 @@ fn rejects_duplicate_case_values_after_constant_evaluation() {
     let err =
         check_source_err("int main() { switch (0) { case 3: return 1; case 1 + 2: return 2; } }");
 
-    assert_eq!(err.message, "duplicate case value '3'");
+    assert_eq!(err.kind, ErrorKind::DuplicateCase { promoted_value: 3 });
 }
 
 // C23: 6.8.5.3/duplicates
@@ -4538,7 +4598,7 @@ fn rejects_duplicate_default_labels() {
     let err =
         check_source_err("int main() { switch (0) { default: return 1; default: return 2; } }");
 
-    assert_eq!(err.message, "duplicate default label");
+    assert_eq!(err.code(), ErrorCode::DuplicateDefault);
 }
 
 #[test]
@@ -4555,10 +4615,7 @@ fn rejects_switch_with_non_integer_condition() {
         .find("&value")
         .expect("source should contain switch condition");
 
-    assert_eq!(
-        err.message,
-        "switch condition must be integer type, found 'int *'"
-    );
+    assert_eq!(err.kind, ErrorKind::NonIntegerSwitch { ty: "int *".into() });
     assert_eq!(err.span.file_id, DUMMY_FILE_ID);
     assert_eq!(err.span.start, condition_start);
     assert_eq!(err.span.end, condition_start + 1);
@@ -4569,10 +4626,7 @@ fn rejects_switch_with_non_integer_condition() {
 fn rejects_case_label_outside_switch() {
     let err = check_source_err("int main() { case 1: return 0; }");
 
-    assert_eq!(
-        err.message,
-        "cannot declare 'case' outside of 'switch' context"
-    );
+    assert_eq!(err.code(), ErrorCode::CaseOutsideSwitch);
 }
 
 // C23: 6.8.2/labels
@@ -4580,10 +4634,7 @@ fn rejects_case_label_outside_switch() {
 fn rejects_default_label_outside_switch() {
     let err = check_source_err("int main() { default: return 0; }");
 
-    assert_eq!(
-        err.message,
-        "cannot declare 'default' outside of 'switch' context"
-    );
+    assert_eq!(err.code(), ErrorCode::DefaultOutsideSwitch);
 }
 
 // C23: 6.8.5.3/types
@@ -4593,10 +4644,7 @@ fn rejects_non_constant_case_value() {
     let err = check_source_err(source);
     let start = source.find("value:").unwrap();
 
-    assert_eq!(
-        err.message,
-        "expression is not an integer constant expression"
-    );
+    assert_eq!(err.code(), ErrorCode::NotConstant);
     assert_eq!(err.span, span_from(start, start + "value".len()));
 }
 
@@ -4624,7 +4672,7 @@ fn accepts_enum_and_negative_case_values() {
 fn rejects_continue_inside_switch_without_loop() {
     let err = check_source_err("int main() { switch (0) { default: continue; } }");
 
-    assert_eq!(err.message, "cannot use 'continue' outside of a loop");
+    assert_eq!(err.code(), ErrorCode::ContinueOutsideLoop);
 }
 
 #[test]
@@ -4639,11 +4687,7 @@ fn rejects_case_values_equal_after_controlling_type_conversion() {
         "int main() { unsigned int value = 0; switch (value) { case -1: return 1; case 4294967295U: return 2; } }",
     );
 
-    assert!(
-        err.message.contains("duplicate case value"),
-        "unexpected error: {}",
-        err.message
-    );
+    assert_eq!(err.code(), ErrorCode::DuplicateCase);
 }
 
 #[test]
@@ -4711,10 +4755,7 @@ fn rejects_break_outside_loop() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(
-        err.message,
-        "cannot use 'break' outside of a loop or switch"
-    );
+    assert_eq!(err.code(), ErrorCode::BreakOutsideLoop);
 }
 
 // C23: 6.8.7.3/continue
@@ -4724,7 +4765,7 @@ fn rejects_continue_outside_loop() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot use 'continue' outside of a loop");
+    assert_eq!(err.code(), ErrorCode::ContinueOutsideLoop);
 }
 
 #[test]
@@ -4752,7 +4793,10 @@ fn rejects_while_condition_using_undeclared_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -4775,7 +4819,10 @@ fn rejects_do_while_condition_using_undeclared_local() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "undeclared identifier 'x'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier { name: "x".into() }
+    );
 }
 
 #[test]
@@ -4798,7 +4845,7 @@ fn rejects_indexing_non_array_non_pointer() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot index expression of type 'int'");
+    assert_eq!(err.kind, ErrorKind::NotIndexable { ty: "int".into() });
 }
 
 // C23: 6.5.3.2/indexing
@@ -4835,10 +4882,7 @@ fn rejects_non_integer_array_index() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(
-        err.message,
-        "array index must be integer type, found 'int *'"
-    );
+    assert_eq!(err.kind, ErrorKind::NonIntegerIndex { ty: "int *".into() });
 }
 
 // C23: 6.5.17.1p2/modifiable
@@ -4876,7 +4920,7 @@ fn rejects_assigning_to_array_variable() {
 
     let err = check(&program).expect_err("semantic check should fail");
 
-    assert_eq!(err.message, "cannot assign to array expression");
+    assert_eq!(err.code(), ErrorCode::AssignmentToArray);
 }
 
 // C23: 6.4.4.1/types
@@ -4961,7 +5005,7 @@ fn rejects_integer_literals_that_do_not_fit_suffix_type() {
 
         let err = check(&program).expect_err("semantic check should fail");
 
-        assert_eq!(err.message, expected_message);
+        assert_eq!(err.kind.to_string(), expected_message);
     }
 }
 
@@ -5001,8 +5045,11 @@ fn rejects_unsuffixed_hex_literals_that_do_not_fit_current_integer_types() {
     let err = check(&program).expect_err("semantic check should fail");
 
     assert_eq!(
-        err.message,
-        "integer literal '4294967296' is too large for type 'int'"
+        err.kind,
+        ErrorKind::IntegerLiteralTooLarge {
+            value: 4_294_967_296,
+            ty: "int".into()
+        }
     );
 }
 
@@ -5135,8 +5182,11 @@ fn still_rejects_implicit_pointer_to_integer_assignment() {
     let err = check_source_err("int main() { char *p = \"abc\"; unsigned long x = p; return 0; }");
 
     assert_eq!(
-        err.message,
-        "cannot assign value of type 'char *' to variable of type 'unsigned long'"
+        err.kind,
+        ErrorKind::InvalidAssignment {
+            source: "char *".into(),
+            target: "unsigned long".into()
+        }
     );
 }
 
@@ -5146,8 +5196,11 @@ fn still_rejects_implicit_nonzero_integer_to_pointer_assignment() {
     let err = check_source_err("int main() { char *p = 123; return 0; }");
 
     assert_eq!(
-        err.message,
-        "cannot assign value of type 'int' to variable of type 'char *'"
+        err.kind,
+        ErrorKind::InvalidAssignment {
+            source: "int".into(),
+            target: "char *".into()
+        }
     );
 }
 
@@ -5177,7 +5230,7 @@ fn rejects_relational_comparison_between_incompatible_pointer_types() {
     let err = check_source_err("int main() { char c; int i; return &c < &i; }");
 
     assert_eq!(
-        err.message,
+        err.kind.to_string(),
         "invalid operands to binary operator '<'\n\
          left operand has type 'char *'\n\
          right operand has type 'int *'"
@@ -5312,7 +5365,12 @@ fn accepts_opaque_tagged_struct_pointer_as_void_pointer_argument() {
 fn rejects_direct_object_of_incomplete_tagged_struct_typedef() {
     let err = check_source_err("typedef struct FILE FILE; FILE file; int main() { return 0; }");
 
-    assert_eq!(err.message, "'struct FILE' type is not an object type");
+    assert_eq!(
+        err.kind,
+        ErrorKind::NotObjectType {
+            ty: "struct FILE".into()
+        }
+    );
 }
 
 #[test]
@@ -5416,7 +5474,12 @@ fn rejects_duplicate_struct_tag_definition() {
         "struct Point { int x; } first; struct Point { int y; } second; int main() { return 0; }",
     );
 
-    assert_eq!(err.message, "redefinition of struct 'Point'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::StructRedefinition {
+            name: "Point".into()
+        }
+    );
 }
 
 // C23: 6.5.3.4/diagnostics
@@ -5424,7 +5487,13 @@ fn rejects_duplicate_struct_tag_definition() {
 fn rejects_direct_member_access_on_non_struct_type() {
     let err = check_source_err("int main() { int x; return x.value; }");
 
-    assert_eq!(err.message, "type 'int' has no field named 'value'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UnknownField {
+            field: "value".into(),
+            ty: "int".into()
+        }
+    );
 }
 
 // C23: 6.5.3.4/diagnostics
@@ -5433,8 +5502,11 @@ fn rejects_pointer_member_access_on_non_pointer_type() {
     let err = check_source_err("int main() { int x; return x->value; }");
 
     assert_eq!(
-        err.message,
-        "cannot access field 'value' through non-pointer type 'int'"
+        err.kind,
+        ErrorKind::MemberOfNonPointer {
+            field: "value".into(),
+            ty: "int".into()
+        }
     );
 }
 
@@ -5443,8 +5515,11 @@ fn rejects_pointer_member_access_through_pointer_to_non_struct_type() {
     let err = check_source_err("int main() { int x; int *p = &x; return p->value; }");
 
     assert_eq!(
-        err.message,
-        "cannot access field 'value' through pointer to non-struct type 'int'"
+        err.kind,
+        ErrorKind::MemberOfNonStruct {
+            field: "value".into(),
+            ty: "int".into()
+        }
     );
 }
 
@@ -5453,8 +5528,8 @@ fn rejects_pointer_member_access_through_pointer_to_non_struct_type() {
 fn rejects_unknown_struct_member_name() {
     let err = check_source_err("int main() { struct { int x; } item; return item.y; }");
 
-    assert!(err.message.starts_with("type 'struct"));
-    assert!(err.message.ends_with("has no field named 'y'"));
+    assert!(err.kind.to_string().starts_with("type 'struct"));
+    assert!(err.kind.to_string().ends_with("has no field named 'y'"));
 }
 
 // C23: 6.4.4.4/enumerators
@@ -5512,7 +5587,10 @@ fn enum_constant_can_be_negative() {
 fn rejects_enum_constant_outside_int_range() {
     let err = check_source_err("enum { Big = 2147483648U } value; int main() { return 0; }");
 
-    assert_eq!(err.message, "enum constant 'Big' is outside range of int");
+    assert_eq!(
+        err.kind,
+        ErrorKind::EnumeratorOutOfRange { name: "Big".into() }
+    );
 }
 
 #[test]
@@ -5614,7 +5692,12 @@ fn local_enum_constant_shadows_file_scope_enum_constant() {
 fn rejects_unknown_enum_tag_reference() {
     let err = check_source_err("enum Mode value; int main() { return 0; }");
 
-    assert_eq!(err.message, "unknown enum tag 'Mode'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::UnknownEnumTag {
+            name: "Mode".into()
+        }
+    );
 }
 
 // C23: 6.7.3.3/constants
@@ -5622,7 +5705,10 @@ fn rejects_unknown_enum_tag_reference() {
 fn rejects_duplicate_enum_constant_in_same_scope() {
     let err = check_source_err("enum { A, A } value; int main() { return 0; }");
 
-    assert_eq!(err.message, "duplicate ordinary identifier 'A'");
+    assert_eq!(
+        err.kind,
+        ErrorKind::DuplicateOrdinaryIdentifier { name: "A".into() }
+    );
 }
 
 // C23: 6.5.16p6/promotion
@@ -5666,7 +5752,7 @@ fn conditional_rejects_non_scalar_condition_at_its_span() {
     let err = check_source_err(source);
     let start = source.find("s ?").unwrap();
     assert_eq!(err.span, span_from(start, start + 1));
-    assert!(err.message.contains("scalar"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::NonScalarCondition);
 }
 
 // C23: 6.5.16p3/operands
@@ -5679,11 +5765,7 @@ fn conditional_rejects_incompatible_operands_at_question_mark() {
         let err = check_source_err(&source);
         let start = source.find('?').unwrap();
         assert_eq!(err.span, span_from(start, start + 1));
-        assert!(
-            err.message.contains("incompatible operand types"),
-            "{}",
-            err.message
-        );
+        assert_eq!(err.code(), ErrorCode::IncompatibleConditionalOperands);
     }
 }
 
@@ -5693,10 +5775,7 @@ fn comma_in_constant_expression_is_rejected_before_evaluating_operands() {
     let source = "enum E { A = (1 / 0, 2) };";
     let err = check_source_err(source);
     let comma = source.find(',').unwrap();
-    assert_eq!(
-        err.message,
-        "expression is not an integer constant expression"
-    );
+    assert_eq!(err.code(), ErrorCode::NotConstant);
     assert_eq!(err.span, span_from(comma, comma + 1));
 }
 
@@ -5739,7 +5818,7 @@ fn conditional_constant_in_case_label_is_folded_before_duplicate_check() {
             return 0;
         }",
     );
-    assert_eq!(err.message, "duplicate case value '3'");
+    assert_eq!(err.kind, ErrorKind::DuplicateCase { promoted_value: 3 });
 }
 
 #[test]
@@ -5747,7 +5826,7 @@ fn conditional_constant_reports_division_by_zero_in_selected_branch() {
     let source = "enum E { A = 1 ? 1 / 0 : 42 }; int main() { return A; }";
     let err = check_source_err(source);
     let slash = source.find('/').unwrap();
-    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::ConstantDivisionByZero);
     assert_eq!(err.span, span_from(slash, slash + 1));
 }
 
@@ -5762,14 +5841,14 @@ fn conditional_constant_zero_is_a_null_pointer_constant() {
 fn conditional_constant_nonzero_is_not_a_null_pointer_constant() {
     for value in ["1 ? 1 : 0", "0 ? 0 : 1"] {
         let err = check_source_err(&format!("int main() {{ int *p = {value}; return 0; }}"));
-        assert!(err.message.contains("cannot assign"), "{}", err.message);
+        assert_eq!(err.code(), ErrorCode::InvalidAssignment);
     }
 }
 
 #[test]
 fn conditional_constant_requires_a_constant_condition_for_null_pointer() {
     let err = check_source_err("int main() { int flag = 1; int *p = flag ? 1 : 0; return 0; }");
-    assert!(err.message.contains("cannot assign"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::InvalidAssignment);
 }
 
 #[test]
@@ -5785,7 +5864,7 @@ fn conditional_constant_compares_negative_intermediate_as_signed() {
 #[test]
 fn conditional_constant_rejects_negative_nonzero_pointer_initializer() {
     let err = check_source_err("int main() { int *p = 0 ? 0 : (0 - 1); return 0; }");
-    assert!(err.message.contains("cannot assign"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::InvalidAssignment);
 }
 
 #[test]
@@ -5793,7 +5872,12 @@ fn conditional_constant_checks_unselected_false_branch_in_enum() {
     let source = "enum E { A = 1 ? 2 : missing }; int main() { return A; }";
     let err = check_source_err(source);
     let start = source.find("missing").unwrap();
-    assert!(err.message.contains("missing"), "{}", err.message);
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier {
+            name: "missing".into()
+        }
+    );
     assert_eq!(err.span, span_from(start, start + "missing".len()));
 }
 
@@ -5807,7 +5891,12 @@ fn conditional_constant_checks_unselected_true_branch_in_case_label() {
     }";
     let err = check_source_err(source);
     let start = source.find("missing").unwrap();
-    assert!(err.message.contains("missing"), "{}", err.message);
+    assert_eq!(
+        err.kind,
+        ErrorKind::UndeclaredIdentifier {
+            name: "missing".into()
+        }
+    );
     assert_eq!(err.span, span_from(start, start + "missing".len()));
 }
 
@@ -5817,11 +5906,7 @@ fn conditional_constant_rejects_incompatible_enum_branches_in_either_order() {
         let source = format!("enum E {{ A = {value} }}; int main() {{ return A; }}");
         let err = check_source_err(&source);
         let question = source.find('?').unwrap();
-        assert!(
-            err.message.contains("incompatible operand types"),
-            "{}",
-            err.message
-        );
+        assert_eq!(err.code(), ErrorCode::IncompatibleConditionalOperands);
         assert_eq!(err.span, span_from(question, question + 1));
     }
 }
@@ -6035,7 +6120,10 @@ fn conditional_constant_converts_selected_operand_to_common_type() {
 #[test]
 fn conditional_constant_checks_enum_range_after_conversion() {
     let err = check_source_err("enum E { A = 1 ? -1 : 0U }; int main(void) { return 0; }");
-    assert_eq!(err.message, "enum constant 'A' is outside range of int");
+    assert_eq!(
+        err.kind,
+        ErrorKind::EnumeratorOutOfRange { name: "A".into() }
+    );
 }
 
 #[test]
@@ -6043,7 +6131,7 @@ fn global_conditional_reports_division_by_zero_in_selected_branch() {
     let source = "int x = 0 ? 42 : 1 / 0; int main(void) { return x; }";
     let err = check_source_err(source);
     let slash = source.find('/').unwrap();
-    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::ConstantDivisionByZero);
     assert_eq!(err.span, span_from(slash, slash + 1));
 }
 
@@ -6053,7 +6141,7 @@ fn global_array_reports_division_by_zero_in_later_element() {
     let source = "int a[2] = {7, 0 ? 42 : 1 / 0}; int main(void) { return a[1]; }";
     let err = check_source_err(source);
     let slash = source.find('/').unwrap();
-    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::ConstantDivisionByZero);
     assert_eq!(err.span, span_from(slash, slash + 1));
 }
 
@@ -6100,10 +6188,7 @@ fn rejects_conditional_struct_result_at_question_mark() {
         }";
     let err = check_source_err(source);
     let question = source.find('?').unwrap();
-    assert_eq!(
-        err.message,
-        "struct-valued conditional expressions are not yet supported"
-    );
+    assert_eq!(err.code(), ErrorCode::UnsupportedStructConditional);
     assert_eq!(err.span, span_from(question, question + 1));
 }
 
@@ -6117,10 +6202,7 @@ fn rejects_conditional_struct_result_even_without_member_access() {
             return 0;
         }";
     let err = check_source_err(source);
-    assert_eq!(
-        err.message,
-        "struct-valued conditional expressions are not yet supported"
-    );
+    assert_eq!(err.code(), ErrorCode::UnsupportedStructConditional);
 }
 
 #[test]
@@ -6163,7 +6245,7 @@ fn constant_cast_preserves_operand_error_span() {
     let source = "enum { A = (int)(1 / 0) }; int main(void) { return A; }";
     let err = check_source_err(source);
     let slash = source.find('/').unwrap();
-    assert!(err.message.contains("division by zero"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::ConstantDivisionByZero);
     assert_eq!(err.span, span_from(slash, slash + 1));
 }
 
@@ -6196,7 +6278,7 @@ fn constant_unary_bitwise_not() {
 #[test]
 fn rejects_zero_length_array_declaration() {
     let err = check_source_err("int main() { char buf[0]; return 0; }");
-    assert_eq!(err.message, "array length must be greater than 0, got '0'");
+    assert_eq!(err.kind, ErrorKind::NonPositiveArrayLength { array_len: 0 });
 }
 
 // C23: 6.6p8/integers, 6.7.7.3/arrays
@@ -6346,7 +6428,7 @@ fn separate_declarations_keep_identical_anonymous_structs_distinct() {
          typedef struct { int x; } U;
          int main() { S s; U *p = &s; return 0; }",
     );
-    assert!(err.message.contains("cannot assign"));
+    assert_eq!(err.code(), ErrorCode::InvalidAssignment);
 }
 
 #[test]
@@ -6382,7 +6464,7 @@ fn struct_field_name_does_not_hide_a_typedef() {
 fn rejects_named_void_alias_in_prototype() {
     let source = "typedef void V; int f(V x); int main() { return 0; }";
     let err = check_source_err(source);
-    assert_eq!(err.message, "cannot have 'void' parameter type");
+    assert_eq!(err.code(), ErrorCode::VoidParameter);
     assert_eq!(&source[err.span.start..err.span.end], "V");
 }
 
@@ -6390,14 +6472,19 @@ fn rejects_named_void_alias_in_prototype() {
 #[test]
 fn rejects_incomplete_sizeof_in_array_bound() {
     let err = check_source_err("int main() { int a[sizeof(struct Unknown)]; return 0; }");
-    assert!(err.message.contains("struct Unknown"), "{}", err.message);
+    assert_eq!(
+        err.kind,
+        ErrorKind::SizeofIncomplete {
+            ty: "struct Unknown".into()
+        }
+    );
 }
 
 #[test]
 fn sizeof_diagnostic_names_the_incomplete_type() {
     for ty in ["struct Node", "void"] {
         let err = check_source_err(&format!("int main(void) {{ return sizeof({ty}); }}"));
-        assert!(err.message.contains(ty), "expected {ty} in {}", err.message);
+        assert_eq!(err.kind, ErrorKind::SizeofIncomplete { ty: ty.to_string() });
     }
 }
 
@@ -6410,8 +6497,8 @@ fn rejects_incomplete_array_elements() {
         ] {
             let err = check_source_err(&source);
             assert_eq!(
-                err.message,
-                format!("array element has incomplete type '{ty}'")
+                err.kind,
+                ErrorKind::IncompleteArrayElement { ty: ty.to_string() }
             );
         }
     }
@@ -6425,7 +6512,7 @@ fn rejects_array_whose_computed_size_exceeds_rv32() {
         "char matrix[65536][65536];",
     ] {
         let err = check_source_err(source);
-        assert_eq!(err.message, "array size exceeds the RV32 address space");
+        assert_eq!(err.code(), ErrorCode::ArraySizeOverflow);
     }
 }
 
@@ -6479,7 +6566,7 @@ fn rejects_plain_void_parameter_forms() {
     for params in ["void x", "void, int x", "int x, void"] {
         let source = format!("int f({params}) {{ return 0; }} int main() {{ return 0; }}");
         let err = check_source_err(&source);
-        assert_eq!(err.message, "cannot have 'void' parameter type");
+        assert_eq!(err.code(), ErrorCode::VoidParameter);
         assert_eq!(&source[err.span.start..err.span.end], "void");
     }
 }
@@ -6488,10 +6575,7 @@ fn rejects_plain_void_parameter_forms() {
 fn rejects_function_definition_with_unnamed_parameter() {
     let source = "int helper(int) { return 1; } int main() { return 0; }";
     let err = check_source_err(source);
-    assert_eq!(
-        err.message,
-        "expected parameter name in function definition"
-    );
+    assert_eq!(err.code(), ErrorCode::MissingParameterName);
     assert_eq!(err.span, span_from(11, 14));
 }
 
@@ -6552,7 +6636,7 @@ fn global_matrix_row_uses_inner_bound() {
 #[test]
 fn rejects_sizeof_function_designator() {
     let err = check_source_err("int f(void) { return 0; } int main(void) { return sizeof(f); }");
-    assert!(err.message.contains("function"), "{}", err.message);
+    assert_eq!(err.code(), ErrorCode::SizeofFunction);
 }
 
 // C23: 6.5.17.1p2/const
@@ -6607,10 +6691,7 @@ fn rejects_member_offset_beyond_rv32_address_space() {
          int read_field(struct S *p) { return p->x; }
          int main(void) { return 0; }",
     );
-    assert_eq!(
-        err.message,
-        "struct member offset exceeds the RV32 address space"
-    );
+    assert_eq!(err.code(), ErrorCode::MemberOffsetOverflow);
 }
 
 #[test]
@@ -6646,6 +6727,6 @@ fn rejects_initializers_on_function_declarations() {
         "typedef int F(void); F f = 0; int main(void) { return 0; }",
     ] {
         let err = check_source_err(source);
-        assert!(err.message.contains("initializ"), "{}", err.message);
+        assert_eq!(err.code(), ErrorCode::FunctionInitializer);
     }
 }

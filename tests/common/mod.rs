@@ -1,13 +1,22 @@
 #![allow(dead_code)]
 
+use rivet::ast::ParsedType;
 use rivet::ast::{
     DeclarationGroup, Declarator, DeclaratorKind, Expr, ExternalDecl, FunctionDef, InitDeclarator,
     Initializer, ParamDecl, Program, Statement,
 };
-use rivet::source::{DUMMY_FILE_ID, Span};
-
-use rivet::ast::ParsedType;
+use rivet::diagnostics::Diagnostic;
+use rivet::lexer::{Token, lex};
+use rivet::preprocess::{preprocess, splice_escaped_newlines};
+use rivet::source::{DUMMY_FILE_ID, SourceMap, Span};
 use rivet::typed_ast::{TypedExternalDecl, TypedFunction, TypedProgram};
+
+pub fn preprocess_source(source: &str) -> Result<Vec<Token>, Diagnostic> {
+    let mut sources = SourceMap::new();
+    let id = sources.add_file("test.c".as_ref(), splice_escaped_newlines(source));
+    let tokens = lex(&sources.file(id).text, id).expect("lexing should succeed");
+    preprocess(tokens, &mut sources)
+}
 
 pub const fn span() -> Span {
     Span {

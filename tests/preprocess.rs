@@ -1,7 +1,11 @@
+mod common;
+
+use common::preprocess_source;
 use rivet::ast::{IntLiteralBase, IntLiteralSuffix};
-use rivet::lexer::{Token, TokenKind, lex};
-use rivet::preprocess::{PreprocessError, preprocess, preprocess_file, splice_escaped_newlines};
-use rivet::source::DUMMY_FILE_ID;
+use rivet::diagnostics::{ErrorCode, ErrorKind};
+use rivet::lexer::{TokenKind, lex};
+use rivet::preprocess::{preprocess, preprocess_file, splice_escaped_newlines};
+use rivet::source::SourceMap;
 use std::fs;
 
 fn preprocess_kinds(source: &str) -> Vec<TokenKind> {
@@ -12,20 +16,13 @@ fn preprocess_kinds(source: &str) -> Vec<TokenKind> {
         .collect()
 }
 
-fn preprocess_source(source: &str) -> Result<Vec<Token>, PreprocessError> {
-    let source = splice_escaped_newlines(source);
-    let tokens = lex(&source, DUMMY_FILE_ID).expect("lexing should succeed");
-    preprocess(tokens)
-}
-
 fn preprocess_file_kinds(source: &str) -> Vec<TokenKind> {
     let tempdir = tempfile::tempdir().expect("failed to create temporary directory");
     let path = tempdir.path().join("source.c");
     fs::write(&path, source).expect("failed to write temporary source file");
 
-    preprocess_file(&path)
+    preprocess_file(&path, &mut SourceMap::new())
         .expect("preprocessing file should succeed")
-        .tokens
         .into_iter()
         .map(|token| token.kind)
         .collect()
@@ -316,8 +313,10 @@ fn rejects_define_without_macro_name() {
     let err = preprocess_source("#define 123 abc\n").expect_err("preprocessing should fail");
 
     assert_eq!(
-        err.message,
-        "expected identifier token, got 'IntLiteral { value: 123, suffix: None, base: Decimal }'"
+        err.kind,
+        ErrorKind::ExpectedIdentifier {
+            found: "IntLiteral { value: 123, suffix: None, base: Decimal }".into()
+        }
     );
 }
 
@@ -328,8 +327,11 @@ fn rejects_wrong_function_like_macro_arg_count() {
         .expect_err("preprocessing should fail");
 
     assert_eq!(
-        err.message,
-        "macro was defined with '2' parameters, cannot be called with '1' arguments"
+        err.kind,
+        ErrorKind::MacroArgumentCount {
+            parameters: 2,
+            arguments: 1
+        }
     );
 }
 
@@ -338,8 +340,10 @@ fn rejects_unsupported_preprocessor_directive() {
     let err = preprocess_source("#unsupported <foo>\n").expect_err("preprocessing should fail");
 
     assert_eq!(
-        err.message,
-        "unsupported preprocessor directive 'unsupported'"
+        err.kind,
+        ErrorKind::UnsupportedDirective {
+            name: "unsupported".into()
+        }
     );
 }
 
@@ -688,15 +692,24 @@ fn angle_include_uses_reduced_include_directory() {
     );
 }
 
+#[test]
+fn token_preprocessing_keeps_header_and_root_spans_distinct() {
+    let source = "#include <angle_test.h>\nint y;\n";
+    let mut sources = SourceMap::new();
+    let root = sources.add_file("root.c".as_ref(), source.to_owned());
+    let tokens = preprocess(lex(source, root).unwrap(), &mut sources).unwrap();
+    let header = tokens[0].span;
+    assert_eq!(tokens[3].span.file_id, root);
+    assert_ne!(header.file_id, root);
+    assert!(sources.location(header).path.ends_with("angle_test.h"));
+}
+
 // C23: 6.10.1/structure
 #[test]
 fn rejects_else_without_open_conditional() {
     let err = preprocess_source("#else\nint x;\n").expect_err("preprocessing should fail");
 
-    assert_eq!(
-        err.message,
-        "cannot use #else without opening conditional macro"
-    );
+    assert_eq!(err.code(), ErrorCode::ElseWithoutIf);
 }
 
 // C23: 6.10.1/structure
@@ -704,10 +717,7 @@ fn rejects_else_without_open_conditional() {
 fn rejects_endif_without_open_conditional() {
     let err = preprocess_source("#endif\nint x;\n").expect_err("preprocessing should fail");
 
-    assert_eq!(
-        err.message,
-        "cannot use #endif without opening conditional macro"
-    );
+    assert_eq!(err.code(), ErrorCode::EndifWithoutIf);
 }
 
 // C23: 6.10.1/structure
@@ -715,10 +725,7 @@ fn rejects_endif_without_open_conditional() {
 fn rejects_elif_without_open_conditional() {
     let err = preprocess_source("#elif 1\nint x;\n").expect_err("preprocessing should fail");
 
-    assert_eq!(
-        err.message,
-        "cannot use #elif without opening conditional macro"
-    );
+    assert_eq!(err.code(), ErrorCode::ElifWithoutIf);
 }
 
 #[test]
@@ -726,7 +733,7 @@ fn rejects_elif_after_else() {
     let err = preprocess_source("#if 0\nint x;\n#else\nint y;\n#elif 1\nint z;\n#endif\n")
         .expect_err("preprocessing should fail");
 
-    assert_eq!(err.message, "cannot use #elif after #else");
+    assert_eq!(err.code(), ErrorCode::ElifAfterElse);
 }
 
 #[test]
@@ -734,7 +741,7 @@ fn rejects_duplicate_else() {
     let err = preprocess_source("#ifdef A\n#else\n#else\n#endif\n")
         .expect_err("preprocessing should fail");
 
-    assert_eq!(err.message, "cannot use duplicate #else");
+    assert_eq!(err.code(), ErrorCode::DuplicateElse);
 }
 
 // C23: 6.10.1/structure
@@ -742,7 +749,7 @@ fn rejects_duplicate_else() {
 fn rejects_unterminated_conditional() {
     let err = preprocess_source("#ifdef A\nint x;\n").expect_err("preprocessing should fail");
 
-    assert_eq!(err.message, "unterminated conditional directive");
+    assert_eq!(err.code(), ErrorCode::UnterminatedConditional);
 }
 
 // C23: 6.10.9p1/null
@@ -782,4 +789,20 @@ fn cplusplus_is_not_predefined() {
         preprocess_kinds("#ifdef __cplusplus\nint cpp;\n#else\nint c;\n#endif\n"),
         preprocess_kinds("int c;\n")
     );
+}
+
+#[test]
+fn token_preprocessing_preserves_quoted_header_location_on_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let header = dir.path().join("broken.h");
+    fs::write(&header, "\n@").unwrap();
+    let mut sources = SourceMap::new();
+    let source = "#include \"broken.h\"\n";
+    let root = sources.add_file(&dir.path().join("root.c"), source.to_owned());
+    let tokens = lex(source, root).unwrap();
+    let err = preprocess(tokens, &mut sources).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::UnexpectedCharacter { ch: '@' });
+    let location = sources.location(err.span);
+    assert_eq!(location.path, header);
+    assert_eq!((location.line, location.column), (2, 1));
 }
