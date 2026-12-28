@@ -6677,9 +6677,40 @@ fn rejects_store_to_const_object() {
     check_source_err("int main(void) { const int x = 0; x = 1; return x; }");
 }
 
+#[test]
+fn tentative_array_without_a_later_bound_becomes_one_element() {
+    let program = check_source("int a[]; int main(void) { return 0; }");
+    let [global] = typed_globals(&program);
+    assert_eq!(
+        global.ty,
+        Type::Array {
+            element: Box::new(Type::Int),
+            len: 1,
+        }
+    );
+    assert_eq!(global.definition, GlobalDefinition::ZeroInitialized);
+}
+
+#[test]
+fn rejects_incomplete_static_array() {
+    let err = check_source_err("static int a[]; int main(void) { return 0; }");
+    assert_eq!(err.code(), ErrorCode::MissingArrayBound);
+}
+
+#[test]
+fn indexes_extern_array_without_a_known_bound() {
+    check_source("extern int a[]; int main(void) { return a[0]; }");
+}
+
+// C23: 6.3.2.1/exceptions
+#[test]
+fn sizeof_extern_array_requires_a_known_bound() {
+    let err = check_source_err("extern int a[]; int main(void) { return sizeof a; }");
+    assert_eq!(err.kind, ErrorKind::SizeofIncomplete { ty: "int[]".into() });
+}
+
 // C23: 6.7.2/extern-array
 #[test]
-#[ignore = "an extern array without a bound is rejected before a later definition can complete it"]
 fn extern_array_accepts_bound_from_later_definition() {
     check_source(
         "extern int table[]; int table[2] = { 1, 2 }; int main(void) { return table[1]; }",

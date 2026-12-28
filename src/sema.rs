@@ -742,11 +742,19 @@ impl Checker {
         linkage: Linkage,
         definition: ObjectDefinition,
     ) -> Result<(), Diagnostic> {
-        self.validate_object_type(&ty, span)?;
+        let can_defer = matches!(ty, Type::IncompleteArray { .. })
+            && (matches!(definition, ObjectDefinition::Declaration)
+                || (matches!(definition, ObjectDefinition::Tentative)
+                    && matches!(linkage, Linkage::External)));
+        if !can_defer {
+            self.validate_object_type(&ty, span)?;
+        }
         match self.global_symbols.get(name) {
             Some(GlobalOrdinarySymbol::GlobalObject(id)) => {
                 let symbol = &mut self.globals[id.0];
-                if ty != symbol.ty {
+                if let Some(composite_ty) = ty.composite_type(&symbol.ty) {
+                    symbol.ty = composite_ty;
+                } else {
                     return Err(ErrorKind::ConflictingGlobalTypes {
                         name: name.to_string(),
                         previous: self.types.display(&symbol.ty).to_string(),
@@ -901,8 +909,8 @@ impl Checker {
 
     fn decay_array_to_pointer(expr: TypedExpr) -> TypedExpr {
         match expr.ty {
-            Type::Array { ref element, .. } => TypedExpr {
-                ty: Type::Pointer(Box::new(*element.clone())),
+            Type::Array { ref element, .. } | Type::IncompleteArray { ref element } => TypedExpr {
+                ty: Type::Pointer(element.clone()),
                 kind: TypedExprKind::ArrayToPointer {
                     span: expr.diagnostic_span(),
                     expr: Box::new(expr),
@@ -2390,13 +2398,17 @@ impl Checker {
                     )?;
                 }
                 ty => {
-                    let completed_ty = Self::complete_decl_type_from_initializer(
-                        &ty,
-                        decl.initializer.as_ref(),
-                        name_span,
-                    )?;
                     let definition =
                         ObjectDefinition::classify(group.storage_class, decl.initializer.is_some());
+                    let completed_ty = if definition == ObjectDefinition::Defined {
+                        Self::complete_decl_type_from_initializer(
+                            &ty,
+                            decl.initializer.as_ref(),
+                            name_span,
+                        )?
+                    } else {
+                        ty
+                    };
                     self.declare_global(name, name_span, completed_ty, linkage, definition)?;
                 }
             }
@@ -2485,9 +2497,15 @@ pub fn check(program: &Program) -> Result<TypedProgram, Diagnostic> {
                     .expect("defined global should have an initializer"),
             ),
         };
+        let ty = match (symbol.definition, symbol.ty) {
+            (ObjectDefinition::Tentative, Type::IncompleteArray { element }) => {
+                Type::Array { element, len: 1 }
+            }
+            (_, ty) => ty,
+        };
         declarations.push(TypedExternalDecl::Global(TypedGlobalDecl {
             id: GlobalId(i),
-            ty: symbol.ty,
+            ty,
             name: symbol.name,
             name_span: symbol.name_span,
             definition: typed_def,

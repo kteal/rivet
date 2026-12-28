@@ -68,14 +68,12 @@ domain = "language"
 "6.7.11p15/strings" = "Initialize explicit and inferred character arrays from strings."
 "6.7.11p22/tail" = "Zero-fill omitted elements of local and global arrays."
 "6.7.2/extern-object" = "Reference a complete file-scope extern object defined in another file without allocating storage here."
+"6.7.2/extern-array" = "Complete a boundless extern array declaration with a later sized definition."
 
 [partial]
 "6.7.2/storage" = "Recognize file-scope static and function extern specifiers."
 "6.7.4.1/const" = "Parse const including repeated qualifiers, without preserving it."
 "6.7.11p12/scalar" = "Convert scalar expression initializers to object type."
-
-[gap]
-"6.7.2/extern-array" = "Complete a boundless extern array declaration with a later sized definition."
 
 [unimplemented]
 "6.7.2/static-local" = "Preserve block-scope static objects across calls."

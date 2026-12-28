@@ -44,14 +44,10 @@ fn run_probe(source: &str, harness: &str) -> i32 {
         .expect("probe terminated by a signal")
 }
 
-// C23: 6.7.2/extern-object
-#[test]
-fn reads_extern_object_defined_in_another_file() {
-    let status = run_probe(
-        "extern int counter; int main(void) { return counter; }",
+fn read_extern_object(source: &str, data: &str) -> i32 {
+    let harness = format!(
         ".data
-         .globl counter
-         counter: .word 42
+         {data}
          .text
          .globl _start
          _start:
@@ -61,7 +57,27 @@ fn reads_extern_object_defined_in_another_file() {
              .option pop
              call main
              li a7, 93
-             ecall\n",
+             ecall\n"
+    );
+    run_probe(source, &harness)
+}
+
+// C23: 6.7.2/extern-object
+#[test]
+fn reads_extern_object_defined_in_another_file() {
+    let status = read_extern_object(
+        "extern int counter; int main(void) { return counter; }",
+        ".globl counter\ncounter: .word 42",
+    );
+    assert_eq!(status, 42);
+}
+
+// C23: 6.3.2.1/decay
+#[test]
+fn reads_extern_array_without_a_known_bound() {
+    let status = read_extern_object(
+        "extern int values[]; int main(void) { int *p = values; return p[1]; }",
+        ".globl values\nvalues: .word 7, 42",
     );
     assert_eq!(status, 42);
 }

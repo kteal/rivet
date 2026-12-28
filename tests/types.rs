@@ -183,3 +183,53 @@ fn rv32_shorts_are_halfwords_and_promote_to_int() {
         assert_eq!(Type::usual_arithmetic_type(&ty, &ty), Type::Int);
     }
 }
+
+#[test]
+fn composite_type_preserves_equal_types_and_rejects_different_scalars() {
+    for ty in [
+        Type::Int,
+        Type::IncompleteArray {
+            element: Box::new(Type::Int),
+        },
+        Type::Array {
+            element: Box::new(Type::Int),
+            len: 10,
+        },
+    ] {
+        assert_eq!(ty.composite_type(&ty), Some(ty));
+    }
+    assert_eq!(Type::Int.composite_type(&Type::Char), None);
+}
+
+#[test]
+fn composite_array_type_keeps_the_known_bound_in_either_order() {
+    let unknown = Type::IncompleteArray {
+        element: Box::new(Type::Int),
+    };
+    let known = Type::Array {
+        element: Box::new(Type::Int),
+        len: 10,
+    };
+    assert_eq!(unknown.composite_type(&known), Some(known.clone()));
+    assert_eq!(known.composite_type(&unknown), Some(known));
+}
+
+#[test]
+fn composite_array_type_rejects_conflicting_elements_or_bounds() {
+    let known = Type::Array {
+        element: Box::new(Type::Int),
+        len: 10,
+    };
+    for incompatible in [
+        Type::IncompleteArray {
+            element: Box::new(Type::Char),
+        },
+        Type::Array {
+            element: Box::new(Type::Int),
+            len: 20,
+        },
+    ] {
+        assert_eq!(known.composite_type(&incompatible), None);
+        assert_eq!(incompatible.composite_type(&known), None);
+    }
+}

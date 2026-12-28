@@ -355,6 +355,22 @@ impl Type {
             _ => None,
         }
     }
+
+    #[must_use]
+    pub fn composite_type(&self, other: &Self) -> Option<Self> {
+        if self == other {
+            return Some(self.clone());
+        }
+        match (self, other) {
+            (array @ Self::Array { element: a, .. }, Self::IncompleteArray { element: b })
+            | (Self::IncompleteArray { element: b }, array @ Self::Array { element: a, .. })
+                if a == b =>
+            {
+                Some(array.clone())
+            }
+            _ => None,
+        }
+    }
 }
 
 pub struct TypeDisplay<'a> {
